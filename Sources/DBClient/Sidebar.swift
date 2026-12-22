@@ -118,6 +118,9 @@ struct Sidebar: View {
                 Image(systemName: "tablecells").foregroundStyle(.secondary).frame(width: 26)
                 Text(table.name).lineLimit(1)
                 Spacer()
+                if let connection = model.connection, model.pending["\(connection.id) \(table.name)"] != nil {
+                    Circle().fill(.yellow).frame(width: 6, height: 6).accessibilityLabel("Unsaved changes")
+                }
                 Text(countText(table))
                     .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
             }

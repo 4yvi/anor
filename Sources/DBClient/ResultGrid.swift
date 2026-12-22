@@ -5,8 +5,10 @@ import SwiftUI
 /// NSTableView wrapper: SwiftUI's Table does not take a dynamic set of columns well and is slow on large results.
 struct ResultGrid: NSViewRepresentable {
     let result: ResultSet
-    /// Not `nil` when cells can be edited; holds the values not yet saved.
-    var edits: Binding<CellEdits>?
+    /// Not `nil` when cells can be edited; holds what is not yet saved.
+    var changes: Binding<TableChanges>?
+    /// Selected rows, as indices into the result and the added rows after it.
+    var selection: Binding<Set<Int>>?
     /// The rows to show, as indices into the result; `nil` shows all.
     var rows: [Int]?
     /// Cells found by a search, and the one the arrows stand on.
@@ -55,7 +57,9 @@ struct ResultGrid: NSViewRepresentable {
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = true
         scroll.drawsBackground = false
-        context.coordinator.edits = edits
+        context.coordinator.changes = changes
+        context.coordinator.selection = selection
+        context.coordinator.shown = changes?.wrappedValue ?? TableChanges()
         context.coordinator.display = display
         context.coordinator.onSort = onSort
         rebuildColumns(table)
@@ -66,9 +70,12 @@ struct ResultGrid: NSViewRepresentable {
         let coordinator = context.coordinator
         guard let table = scroll.documentView as? NSTableView else { return }
         let changed = coordinator.result != result
-        let redraw = changed || coordinator.shown != (edits?.wrappedValue ?? [:])
-            || (coordinator.edits == nil) != (edits == nil)
-        coordinator.edits = edits
+        let redraw = changed || coordinator.shown != (changes?.wrappedValue ?? TableChanges())
+            || (coordinator.changes == nil) != (changes == nil)
+        let added = changes?.wrappedValue.added ?? 0
+        let isGrowing = added > coordinator.shown.added
+        coordinator.changes = changes
+        coordinator.selection = selection
         coordinator.onSort = onSort
         let previous = coordinator.display
         coordinator.display = display
@@ -77,8 +84,13 @@ struct ResultGrid: NSViewRepresentable {
             rebuildColumns(table)
         }
         if redraw || previous != display {
-            coordinator.shown = edits?.wrappedValue ?? [:]
+            coordinator.shown = changes?.wrappedValue ?? TableChanges()
             table.reloadData()
+            coordinator.restoreSelection()
+        }
+        if isGrowing && table.numberOfRows > 0 {
+            table.scrollRowToVisible(table.numberOfRows - 1)
+            table.selectRowIndexes([table.numberOfRows - 1], byExtendingSelection: false)
         }
         if changed || previous.sort != sort { markSort(table) }
         if let current, previous.current != current, let row = coordinator.visibleRow(of: current.row) {
@@ -138,26 +150,50 @@ struct ResultGrid: NSViewRepresentable {
     final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate,
                              NSMenuDelegate {
         var result: ResultSet
-        var edits: Binding<CellEdits>?
-        /// The edits the cells were last drawn with.
-        var shown: CellEdits = [:]
+        var changes: Binding<TableChanges>?
+        var selection: Binding<Set<Int>>?
+        /// The changes the cells were last drawn with.
+        var shown = TableChanges()
         weak var table: NSTableView?
         fileprivate var display = Display(matches: [], offset: 0)
         var onSort: ((String) -> Void)?
 
         init(_ result: ResultSet) { self.result = result }
 
-        func numberOfRows(in tableView: NSTableView) -> Int { display.rows?.count ?? result.rows.count }
+        private var added: Int { changes?.wrappedValue.added ?? 0 }
+        private var loadedShown: Int { display.rows?.count ?? result.rows.count }
 
-        /// The row of the result shown at a row of the table.
+        func numberOfRows(in tableView: NSTableView) -> Int { loadedShown + added }
+
+        /// The row of the result, or added row, shown at a row of the table; -1 when there is none.
         private func resultRow(_ row: Int) -> Int {
-            guard let rows = display.rows else { return row }
-            return rows.indices.contains(row) ? rows[row] : -1
+            if row < 0 { return -1 }
+            if row >= loadedShown { return row < loadedShown + added ? result.rows.count + row - loadedShown : -1 }
+            return display.rows?[row] ?? row
         }
 
         func visibleRow(of row: Int) -> Int? {
-            guard let rows = display.rows else { return row < result.rows.count ? row : nil }
+            if row >= result.rows.count { return loadedShown + row - result.rows.count }
+            guard let rows = display.rows else { return row }
             return rows.firstIndex(of: row)
+        }
+
+        private var isRestoring = false
+
+        func tableViewSelectionDidChange(_ notification: Notification) {
+            guard !isRestoring, let table, let selection else { return }
+            let rows = Set(table.selectedRowIndexes.map(resultRow).filter { $0 >= 0 })
+            // Not during a view update: SwiftUI would ignore the change.
+            Task { @MainActor in selection.wrappedValue = rows }
+        }
+
+        func restoreSelection() {
+            guard let table, let selection else { return }
+            isRestoring = true
+            table.selectRowIndexes(IndexSet(selection.wrappedValue.compactMap(visibleRow).filter {
+                $0 < table.numberOfRows
+            }), byExtendingSelection: false)
+            isRestoring = false
         }
 
         func tableView(_ tableView: NSTableView, didClick tableColumn: NSTableColumn) {
@@ -165,40 +201,66 @@ struct ResultGrid: NSViewRepresentable {
             onSort?(result.columns[index].name)
         }
 
-        private func current(_ cell: CellRef) -> String? {
-            if let edited = edits?.wrappedValue[cell] { return edited }
-            return result.rows[cell.row][cell.column]
+        private func original(_ cell: CellRef) -> String? {
+            cell.row < result.rows.count ? result.rows[cell.row][cell.column] : nil
         }
 
+        private func current(_ cell: CellRef) -> String? {
+            if let edited = changes?.wrappedValue.edits[cell] { return edited }
+            return original(cell)
+        }
+
+        private func isDeleted(_ row: Int) -> Bool { changes?.wrappedValue.deleted.contains(row) == true }
+
         private func canEdit(_ cell: CellRef) -> Bool {
-            edits != nil && !TableEdit.isBlob(result.rows[cell.row][cell.column])
+            changes != nil && !isDeleted(cell.row) && !TableEdit.isBlob(original(cell))
         }
 
         private func cell(row: Int, column: Int) -> CellRef? {
             let source = row >= 0 ? resultRow(row) : -1
-            guard let table, column >= 0, source >= 0, source < result.rows.count,
+            guard let table, column >= 0, source >= 0,
                   let index = Int(table.tableColumns[column].identifier.rawValue) else { return nil }
             return CellRef(row: source, column: index)
         }
 
         private func show(_ cell: CellRef, in field: NSTextField) {
             let value = current(cell)
+            let isEdited = changes?.wrappedValue.edits.keys.contains(cell) == true
+            let isAdded = cell.row >= result.rows.count
             // A placeholder, not a text: entering an absent value must not turn it into the word.
-            field.stringValue = value ?? ""
-            field.placeholderString = value == nil ? "NULL" : nil
-            field.textColor = .labelColor
-            let isEdited = edits?.wrappedValue.keys.contains(cell) == true
+            field.placeholderString = value == nil ? (isAdded && !isEdited ? "<default>" : "NULL") : nil
+            if isDeleted(cell.row), let value {
+                field.attributedStringValue = NSAttributedString(string: value, attributes: [
+                    .strikethroughStyle: NSUnderlineStyle.single.rawValue, .font: field.font as Any,
+                    .foregroundColor: NSColor.secondaryLabelColor
+                ])
+            } else {
+                field.stringValue = value ?? ""
+                field.textColor = .labelColor
+            }
             let isFound = display.matches.contains(cell)
-            field.drawsBackground = isEdited || isFound
-            field.backgroundColor = isEdited ? .systemYellow.withAlphaComponent(0.25)
-                : isFound ? .systemCyan.withAlphaComponent(display.current == cell ? 0.55 : 0.25) : .clear
+            let background: NSColor? = if isDeleted(cell.row) {
+                .systemRed.withAlphaComponent(0.22)
+            } else if isFound {
+                .systemCyan.withAlphaComponent(display.current == cell ? 0.55 : 0.25)
+            } else if isAdded {
+                .systemGreen.withAlphaComponent(isEdited ? 0.28 : 0.16)
+            } else if isEdited {
+                .systemYellow.withAlphaComponent(0.25)
+            } else {
+                nil
+            }
+            field.drawsBackground = background != nil
+            field.backgroundColor = background ?? .clear
             field.isEditable = canEdit(cell)
         }
 
         func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
             guard let tableColumn else { return nil }
             guard let index = Int(tableColumn.identifier.rawValue) else {
-                let number = NSTextField(labelWithString: String(display.offset + resultRow(row) + 1))
+                let source = resultRow(row)
+                let number = NSTextField(labelWithString: source >= result.rows.count ? "+"
+                    : String(display.offset + source + 1))
                 number.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
                 number.textColor = .tertiaryLabelColor
                 number.alignment = .right
@@ -260,28 +322,34 @@ struct ResultGrid: NSViewRepresentable {
         }
 
         private func set(_ value: String?, for cell: CellRef) {
-            guard let edits else { return }
-            if value == result.rows[cell.row][cell.column] {
-                edits.wrappedValue.removeValue(forKey: cell)
+            guard let changes else { return }
+            if cell.row < result.rows.count && value == original(cell) {
+                changes.wrappedValue.edits.removeValue(forKey: cell)
             } else {
-                edits.wrappedValue.updateValue(value, forKey: cell)
+                changes.wrappedValue.edits.updateValue(value, forKey: cell)
             }
-            shown = edits.wrappedValue
+            shown = changes.wrappedValue
         }
 
         // MARK: Menu
 
         func menuNeedsUpdate(_ menu: NSMenu) {
             menu.removeAllItems()
-            guard let table, let cell = cell(row: table.clickedRow, column: table.clickedColumn),
-                  canEdit(cell) else { return }
+            guard let table, let changes, let cell = cell(row: table.clickedRow, column: max(table.clickedColumn, 1))
+            else { return }
             func add(_ title: String, _ action: Selector) {
                 let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
                 item.target = self
                 item.representedObject = cell
             }
-            if current(cell) != nil { add("Set NULL", #selector(setNull(_:))) }
-            if edits?.wrappedValue.keys.contains(cell) == true { add("Revert cell", #selector(revert(_:))) }
+            if canEdit(cell) && current(cell) != nil { add("Set NULL", #selector(setNull(_:))) }
+            if changes.wrappedValue.edits.keys.contains(cell) { add("Revert cell", #selector(revert(_:))) }
+            add("Add row", #selector(addRow(_:)))
+            if isDeleted(cell.row) {
+                add("Restore row", #selector(revertRow(_:)))
+            } else {
+                add("Delete row", #selector(deleteRow(_:)))
+            }
         }
 
         @objc private func setNull(_ item: NSMenuItem) {
@@ -292,8 +360,24 @@ struct ResultGrid: NSViewRepresentable {
 
         @objc private func revert(_ item: NSMenuItem) {
             guard let cell = item.representedObject as? CellRef else { return }
-            set(result.rows[cell.row][cell.column], for: cell)
+            if cell.row < result.rows.count {
+                set(original(cell), for: cell)
+            } else {
+                changes?.wrappedValue.edits.removeValue(forKey: cell)
+            }
             table?.reloadData()
+        }
+
+        @objc private func addRow(_ item: NSMenuItem) { changes?.wrappedValue.addRow() }
+
+        @objc private func deleteRow(_ item: NSMenuItem) {
+            guard let cell = item.representedObject as? CellRef else { return }
+            changes?.wrappedValue.delete([cell.row])
+        }
+
+        @objc private func revertRow(_ item: NSMenuItem) {
+            guard let cell = item.representedObject as? CellRef else { return }
+            changes?.wrappedValue.revert([cell.row])
         }
     }
 }

@@ -91,6 +91,15 @@ struct PostgresServerTests {
                                                 CellRef(row: 0, column: 2): "f",
                                                 CellRef(row: 1, column: 3): path], engine: .postgres)
         try await writer.apply(statements)
+        var changes = TableChanges(loaded: data.rows.count)
+        changes.delete([1])
+        let row = changes.addRow()
+        changes.edits[CellRef(row: row, column: 0)] = "2"
+        changes.edits[CellRef(row: row, column: 1)] = "two"
+        changes.edits[CellRef(row: row, column: 2)] = "f"
+        changes.edits[CellRef(row: row, column: 3)] = path
+        try await writer.apply(try TableEdit.statements(table: table, result: data, changes: changes,
+                                                        engine: .postgres))
         let read = "SELECT note, flag, path FROM edited ORDER BY id"
         #expect(try await writer.query(read, limit: 10).rows == [[nil, "f", nil], ["two", "f", path]])
 

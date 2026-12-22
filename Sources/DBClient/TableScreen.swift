@@ -8,7 +8,8 @@ struct TableScreen: View {
     @State private var failure: String?
     @State private var duration: Duration?
     @State private var readAt: Date?
-    @State private var edits: CellEdits = [:]
+    @State private var changes = TableChanges()
+    @State private var selection: Set<Int> = []
     @State private var review: Review?
     @State private var search = GridSearch()
     @State private var showSearch = CommandLine.arguments.contains("--find")
@@ -26,13 +27,14 @@ struct TableScreen: View {
                 .task(id: "\(connection.id) \(table.hashValue) \(model.generation) \(page(connection, table))") {
                     await load(connection, table)
                 }
-                // Unsaved values must not survive into a read-only view.
-                .onChange(of: model.writable.contains(connection.id)) { edits = [:] }
+                .onChange(of: model.writable.contains(connection.id)) { changes = TableChanges(loaded: changes.loaded) }
+                .onChange(of: changes) { keep(connection, table) }
                 .onChange(of: search) { match = 0 }
                 .sheet(item: $review) { review in
                     ReviewSheet(connection: connection, statements: review.statements) {
                         try await model.driver(for: connection).apply(review.statements)
-                        edits = [:]
+                        changes = TableChanges(loaded: changes.loaded)
+                        model.pending[key(connection, table)] = nil
                         model.reload()
                     }
                 }
@@ -75,13 +77,13 @@ struct TableScreen: View {
             let editable = canWrite(connection) && TableEdit.obstacle(table: table, result: result) == nil
             let found = matches(result)
             ResultGrid(
-                result: result, edits: editable ? $edits : nil,
+                result: result, changes: editable ? $changes : nil, selection: $selection,
                 rows: showSearch && search.filtersRows && !search.text.isEmpty ? unique(found.map(\.row)) : nil,
                 matches: Set(found), current: found.indices.contains(match) ? found[match] : nil,
                 offset: page(connection, table).offset, sort: page(connection, table).sort,
                 onSort: { column in
                     // Values being edited belong to the rows on screen.
-                    if edits.isEmpty { setPage(connection, table) { $0.toggleSort(column) } }
+                    if changes.isEmpty { setPage(connection, table) { $0.toggleSort(column) } }
                 })
             editingBar(connection, table, result)
         } else if let failure {
@@ -127,9 +129,11 @@ struct TableScreen: View {
                     $0.offset = max(0, ((total ?? 1) - 1) / $0.limit * $0.limit)
                 }
             }
-            .disabled(!edits.isEmpty)
+            .disabled(!changes.isEmpty)
             separator
-            iconButton("Read again (⌘R)", "arrow.clockwise", isOn: edits.isEmpty) { model.reload() }
+            iconButton("Read again (⌘R)", "arrow.clockwise", isOn: changes.isEmpty) { model.reload() }
+            separator
+            rowTools(connection, table)
             separator
             iconButton("Find in data (⌘F)", "magnifyingglass", isActive: showSearch) { showSearch.toggle() }
                 .keyboardShortcut("f")
@@ -139,6 +143,35 @@ struct TableScreen: View {
                     .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
                     .help("Load time and when the rows were read")
             }
+        }
+    }
+
+    /// Add, delete, revert and send. Off until writes are on.
+    @ViewBuilder private func rowTools(_ connection: ConnectionInfo, _ table: TableInfo) -> some View {
+        let editable = result.map { canWrite(connection) && TableEdit.obstacle(table: table, result: $0) == nil }
+            ?? false
+        let hint = canWrite(connection) ? "" : " (turn writes on first)"
+        iconButton("Add row\(hint)", "plus", isOn: editable) {
+            endTyping()
+            showSearch = false
+            changes.addRow()
+        }
+        iconButton("Delete selected rows\(hint)", "minus", isOn: editable && !selection.isEmpty) {
+            endTyping()
+            changes.delete(selection)
+            selection = []
+        }
+        iconButton("Revert selected rows, or everything", "arrow.uturn.backward", isOn: !changes.isEmpty) {
+            endTyping()
+            if selection.isEmpty {
+                changes = TableChanges(loaded: changes.loaded)
+            } else {
+                changes.revert(selection)
+                selection = []
+            }
+        }
+        iconButton("Review and apply (⌘S)", "arrow.up", isOn: !changes.isEmpty) {
+            if let result { startReview(connection, table, result) }
         }
     }
 
@@ -205,7 +238,8 @@ struct TableScreen: View {
     private func matches(_ result: ResultSet) -> [CellRef] {
         guard showSearch else { return [] }
         var rows = result.rows
-        for (cell, value) in edits { rows[cell.row][cell.column] = value }
+            + Array(repeating: Array(repeating: String?.none, count: result.columns.count), count: changes.added)
+        for (cell, value) in changes.edits where cell.row < rows.count { rows[cell.row][cell.column] = value }
         return search.matches(in: rows)
     }
 
@@ -230,15 +264,15 @@ struct TableScreen: View {
             HStack(spacing: 10) {
                 if let obstacle = TableEdit.obstacle(table: table, result: result) {
                     Text(obstacle)
-                } else if edits.isEmpty {
-                    Text("Double-click a cell to edit, right-click for NULL.")
+                } else if changes.isEmpty {
+                    Text("Double-click a cell to edit, right-click for NULL and more.")
                 } else {
-                    Text(edits.count == 1 ? "1 unsaved change" : "\(edits.count) unsaved changes")
+                    Text(changes.changedRows == 1 ? "1 unsaved row" : "\(changes.changedRows) unsaved rows")
                         .foregroundStyle(.yellow)
                 }
                 Spacer()
-                if !edits.isEmpty {
-                    Button("Discard") { endTyping(); edits = [:] }
+                if !changes.isEmpty {
+                    Button("Discard") { endTyping(); changes = TableChanges(loaded: changes.loaded) }
                     Button("Review SQL…") { startReview(connection, table, result) }
                         .buttonStyle(.glassProminent)
                         .keyboardShortcut("s")
@@ -255,7 +289,7 @@ struct TableScreen: View {
     private func startReview(_ connection: ConnectionInfo, _ table: TableInfo, _ result: ResultSet) {
         endTyping()
         do {
-            let statements = try TableEdit.statements(table: table, result: result, edits: edits,
+            let statements = try TableEdit.statements(table: table, result: result, changes: changes,
                                                       engine: connection.engine)
             if !statements.isEmpty { review = Review(statements: statements) }
         } catch {
@@ -289,14 +323,24 @@ struct TableScreen: View {
 
     // MARK: Reading
 
+    private func key(_ connection: ConnectionInfo, _ table: TableInfo) -> String { "\(connection.id) \(table.name)" }
+
+    private func keep(_ connection: ConnectionInfo, _ table: TableInfo) {
+        if changes.isEmpty {
+            model.pending[key(connection, table)] = nil
+        } else if let result {
+            model.pending[key(connection, table)] = (result, changes)
+        }
+    }
+
     private func page(_ connection: ConnectionInfo, _ table: TableInfo) -> Page {
-        model.pages["\(connection.id) \(table.name)"] ?? Page()
+        model.pages[key(connection, table)] ?? Page()
     }
 
     private func setPage(_ connection: ConnectionInfo, _ table: TableInfo, _ change: (inout Page) -> Void) {
         var page = page(connection, table)
         change(&page)
-        model.pages["\(connection.id) \(table.name)"] = page
+        model.pages[key(connection, table)] = page
     }
 
     private func load(_ connection: ConnectionInfo, _ table: TableInfo) async {
@@ -304,13 +348,21 @@ struct TableScreen: View {
         result = nil
         failure = nil
         duration = nil
-        edits = [:]
+        changes = TableChanges()
+        selection = []
         review = nil
         readAt = nil
         match = 0
+        // Unsaved changes stay with the rows they were made against.
+        if canWrite(connection), let pending = model.pending[self.key(connection, table)] {
+            result = pending.result
+            changes = pending.changes
+            return
+        }
         // The same table read differently is a different entry.
         let key = "\(table.name) \(page)"
         if !canWrite(connection), let cached = model.rows.entry(connection: connection.id, table: key) {
+            changes = TableChanges(loaded: cached.result.rows.count)
             result = cached.result
             duration = cached.duration
             readAt = cached.date
@@ -323,6 +375,7 @@ struct TableScreen: View {
             guard !Task.isCancelled else { return }
             let took = ContinuousClock.now - start
             duration = took
+            changes = TableChanges(loaded: data.rows.count)
             result = data
             let entry = RowCache.Entry(result: data, duration: took)
             readAt = entry.date
@@ -333,7 +386,10 @@ struct TableScreen: View {
             if flags.contains("--demo"), flags.contains("--edit"), data.rows.count > 3 {
                 if !canWrite(connection) { model.setWritable(true, for: connection) }
                 try? await Task.sleep(for: .milliseconds(500))
-                edits = [CellRef(row: 1, column: 2): "shipped", CellRef(row: 3, column: 5): String?.none]
+                changes.edits = [CellRef(row: 1, column: 2): "shipped", CellRef(row: 3, column: 5): String?.none]
+                changes.delete([5])
+                let row = changes.addRow()
+                changes.edits[CellRef(row: row, column: 2)] = "new"
                 if flags.contains("--review") { startReview(connection, table, data) }
             }
         } catch {

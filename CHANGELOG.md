@@ -22,3 +22,4 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - The console is a tab of the database screen; point at a database in the sidebar to open it. New tab colours. The sidebar lists the consoles of the current database.
 - Autocomplete in the SQL console: keywords, tables, columns and aliases.
 - Table view: pages, sorting by a header click, row numbers, and search in the loaded rows with highlighting and filtering.
+- Add and delete rows, revert them, and apply everything in one transaction. Unsaved changes survive leaving the table.

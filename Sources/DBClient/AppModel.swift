@@ -30,6 +30,8 @@ final class AppModel {
     var rows = RowCache()
     /// The page and order each table is shown with.
     var pages: [String: Page] = [:]
+    /// Unsaved changes per table, with the rows they were made against. They survive leaving the table.
+    var pending: [String: (result: ResultSet, changes: TableChanges)] = [:]
     /// Running reads, one per connection: switching away does not throw their work out.
     private var loads: [UUID: Task<Void, Never>] = [:]
     private(set) var writable: Set<UUID> = []
@@ -172,6 +174,7 @@ final class AppModel {
         Keychain.delete(for: target.id, suffix: Keychain.sshSuffix)
         consoles[target.id]?.reset()
         consoles[target.id] = nil
+        pending = pending.filter { !$0.key.hasPrefix("\(target.id) ") }
         writable.remove(target.id)
         if connection?.id == target.id {
             connection = nil
@@ -316,6 +319,8 @@ final class AppModel {
     func setWritable(_ allow: Bool, for target: ConnectionInfo) {
         if allow { writable.insert(target.id) } else { writable.remove(target.id) }
         drop(target.id)
+        // Unsaved values must not survive into a read-only view.
+        if !allow { pending = pending.filter { !$0.key.hasPrefix("\(target.id) ") } }
         // Nobody should edit values that were read a while ago.
         if allow && connection?.id == target.id { generation += 1 }
     }

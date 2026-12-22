@@ -19,6 +19,50 @@ private func all(_ driver: SQLiteDriver, _ sql: String) async throws -> [[String
     try await driver.query(sql, limit: 100).rows
 }
 
+@Test func addsAndRemovesRows() async throws {
+    let database = try await driver("""
+        CREATE TABLE t(id INTEGER PRIMARY KEY, note TEXT DEFAULT 'new');
+        INSERT INTO t VALUES (1, 'one'), (2, 'two'), (3, 'three');
+        """)
+    let info = try #require(try await database.tables().first)
+    let data = try await database.rows(of: info, limit: 100)
+    var changes = TableChanges(loaded: data.rows.count, edits: [CellRef(row: 1, column: 1): "edited away"])
+    let first = changes.addRow()
+    let second = changes.addRow()
+    let third = changes.addRow()
+    changes.edits[CellRef(row: second, column: 1)] = "typed"
+    changes.edits.updateValue(nil, forKey: CellRef(row: third, column: 1))
+    changes.delete([1, first])
+    #expect(changes.changedRows == 3 && changes.added == 2)
+    let statements = try TableEdit.statements(table: info, result: data, changes: changes, engine: .sqlite)
+    #expect(statements == [
+        #"DELETE FROM "t" WHERE "id" = '2';"#,
+        #"INSERT INTO "t" ("note") VALUES ('typed');"#,
+        #"INSERT INTO "t" ("note") VALUES (NULL);"#
+    ])
+    try await database.apply(statements)
+    #expect(try await all(database, "SELECT id, note FROM t ORDER BY id")
+        == [["1", "one"], ["3", "three"], ["4", "typed"], ["5", nil]])
+}
+
+@Test func anUntouchedNewRowTakesTheDefaults() async throws {
+    let database = try await driver("CREATE TABLE t(id INTEGER PRIMARY KEY, note TEXT DEFAULT 'new');")
+    let info = try #require(try await database.tables().first)
+    var changes = TableChanges()
+    changes.addRow()
+    let empty = ResultSet(columns: info.columns, rows: [])
+    try await database.apply(try TableEdit.statements(table: info, result: empty, changes: changes, engine: .sqlite))
+    #expect(try await all(database, "SELECT id, note FROM t") == [["1", "new"]])
+}
+
+@Test func revertingRestoresRows() {
+    var changes = TableChanges(loaded: 2, edits: [CellRef(row: 0, column: 0): "x"])
+    changes.delete([1])
+    changes.addRow()
+    changes.revert([0, 1, 2])
+    #expect(changes.isEmpty)
+}
+
 @Test func buildsOneUpdatePerRow() throws {
     let table = TableInfo(name: "t", rowCount: 2, byteSize: nil, columns: [
         Column("id", "integer", primaryKey: true), Column("a\"b", "text"), Column("note", "text")
