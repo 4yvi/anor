@@ -1,7 +1,6 @@
 #!/usr/bin/env swift
 // Draws the app icon from code, so that it needs no third-party artwork.
-// Usage: swift scripts/make-icon.swift [--colour]   (writes Resources/AppIcon.icns and docs/icon.png)
-// The glass sits on black; `--colour` puts it on a colour gradient instead.
+// Usage: swift scripts/make-icon.swift   (writes Resources/AppIcon.icns and docs/icon.png)
 import AppKit
 import CoreImage
 
@@ -22,7 +21,6 @@ func fill(_ context: CGContext, _ path: CGPath, _ colors: [CGColor], from: CGPoi
 }
 
 let space = CGColorSpace(name: CGColorSpace.sRGB)!
-let isBlack = !CommandLine.arguments.contains("--colour")
 let imaging = CIContext(options: [.workingColorSpace: space, .outputColorSpace: space])
 
 func glow(_ context: CGContext, _ center: CGPoint, _ radius: CGFloat, _ hex: UInt32, _ alpha: CGFloat) {
@@ -84,92 +82,73 @@ func glass(_ context: CGContext, _ path: CGPath, tint: CGFloat) {
     context.restoreGState()
 }
 
-/// Draws on a 1024 point canvas, origin at the bottom left.
-func draw(_ context: CGContext) {
-    // The body follows the macOS grid: 824 points with a margin around it.
-    let body = CGRect(x: 100, y: 100, width: 824, height: 824)
-    let shape = CGPath(roundedRect: body, cornerWidth: 186, cornerHeight: 186, transform: nil)
-    context.saveGState()
-    context.addPath(shape)
-    context.clip()
-    if isBlack {
-        context.setFillColor(color(0x000000))
-        context.fill(body)
-        glow(context, CGPoint(x: 330, y: 700), 330, 0x00d5ff, 0.45)
-        glow(context, CGPoint(x: 720, y: 330), 350, 0x7b4dff, 0.50)
-    } else {
-        fill(context, shape, [color(0x2fd4e8), color(0x4a63f0), color(0x8a35d6)],
-             from: CGPoint(x: 160, y: 900), to: CGPoint(x: 864, y: 124))
-        glow(context, CGPoint(x: 210, y: 210), 420, 0x14e0c0, 0.55)
-        glow(context, CGPoint(x: 830, y: 800), 400, 0xff6fb5, 0.65)
-    }
-    orb(context, CGPoint(x: 310, y: 690), 132, isBlack ? [color(0x6ff6ff), color(0x0090e0)]
-        : [color(0xffd86b), color(0xff5fa2)])
-    orb(context, CGPoint(x: 728, y: 318), 150, isBlack ? [color(0xc084ff), color(0x3b2bd6)]
-        : [color(0x7ff5ff), color(0x2a6bff)])
-
-    let half: CGFloat = 244      // half width of a disk
-    let rise: CGFloat = 76       // half height of its elliptic faces
-    let depth: CGFloat = 92      // thickness of its side
-    for top in [398, 546, 694] as [CGFloat] {   // bottom disk first: each one frosts what is under it
-        let slab = CGMutablePath()
-        slab.move(to: CGPoint(x: 512 - half, y: top))
-        slab.addCurve(to: CGPoint(x: 512, y: top + rise),
-                      control1: CGPoint(x: 512 - half, y: top + rise * 0.552),
-                      control2: CGPoint(x: 512 - half * 0.552, y: top + rise))
-        slab.addCurve(to: CGPoint(x: 512 + half, y: top),
-                      control1: CGPoint(x: 512 + half * 0.552, y: top + rise),
-                      control2: CGPoint(x: 512 + half, y: top + rise * 0.552))
-        slab.addLine(to: CGPoint(x: 512 + half, y: top - depth))
-        slab.addCurve(to: CGPoint(x: 512, y: top - depth - rise),
-                      control1: CGPoint(x: 512 + half, y: top - depth - rise * 0.552),
-                      control2: CGPoint(x: 512 + half * 0.552, y: top - depth - rise))
-        slab.addCurve(to: CGPoint(x: 512 - half, y: top - depth),
-                      control1: CGPoint(x: 512 - half * 0.552, y: top - depth - rise),
-                      control2: CGPoint(x: 512 - half, y: top - depth - rise * 0.552))
-        slab.closeSubpath()
-        glass(context, slab, tint: isBlack ? 0.09 : 0.16)
-
-        // The front rim of the top face.
-        let lid = CGPath(ellipseIn: CGRect(x: 512 - half, y: top - rise, width: half * 2, height: rise * 2),
-                         transform: nil)
-        fill(context, lid, [color(0xffffff, 0.30), color(0xffffff, 0.02)],
-             from: CGPoint(x: 512 - half * 0.7, y: top + rise), to: CGPoint(x: 512 + half * 0.6, y: top - rise))
-        context.addPath(lid)
-        context.setStrokeColor(color(0xffffff, 0.42))
-        context.setLineWidth(4)
-        context.strokePath()
-    }
-    context.restoreGState()
-
-    // Thin light edge of the body, so that black does not vanish on a dark desktop.
-    context.addPath(CGPath(roundedRect: body.insetBy(dx: 2, dy: 2), cornerWidth: 184, cornerHeight: 184, transform: nil))
-    context.setStrokeColor(color(0xffffff, 0.16))
-    context.setLineWidth(4)
-    context.strokePath()
+typealias P = CGPoint
+func rounded(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ r: CGFloat) -> CGPath {
+    CGPath(roundedRect: CGRect(x: x, y: y, width: w, height: h), cornerWidth: r, cornerHeight: r, transform: nil)
+}
+func circle(_ c: P, _ r: CGFloat) -> CGPath { CGPath(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r), transform: nil) }
+func softPolygon(_ points: [P], _ r: CGFloat) -> CGPath {
+    let p = CGMutablePath(), n = points.count
+    p.move(to: P(x: (points[n - 1].x + points[0].x) / 2, y: (points[n - 1].y + points[0].y) / 2))
+    for i in 0..<n { p.addArc(tangent1End: points[i], tangent2End: points[(i + 1) % n], radius: r) }
+    p.closeSubpath(); return p
+}
+let cyan = [color(0x6ff6ff), color(0x0090e0)], violet = [color(0xc084ff), color(0x3b2bd6)]
+let pink = [color(0xff8ac4), color(0xc0267a)]
+func stroke(_ context: CGContext, _ path: CGPath, _ width: CGFloat, _ alpha: CGFloat = 0.92, _ hex: UInt32 = 0xffffff) {
+    context.addPath(path); context.setStrokeColor(color(hex, alpha)); context.setLineWidth(width)
+    context.setLineCap(.round); context.setLineJoin(.round); context.strokePath()
 }
 
-func png(_ size: Int) -> Data {
+/// A cube of glass panes with light inside and behind it.
+func motif(_ c: CGContext) {
+    orb(c, P(x: 512, y: 500), 150, violet); orb(c, P(x: 350, y: 680), 90, cyan); orb(c, P(x: 700, y: 330), 90, pink)
+    let t = P(x: 512, y: 770), tl = P(x: 290, y: 642), tr = P(x: 734, y: 642), m = P(x: 512, y: 514)
+    let bl = P(x: 290, y: 382), br = P(x: 734, y: 382), bt = P(x: 512, y: 254)
+    glass(c, softPolygon([tl, m, bt, bl], 26), tint: 0.05); glass(c, softPolygon([m, tr, br, bt], 26), tint: 0.09)
+    glass(c, softPolygon([t, tr, m, tl], 26), tint: 0.18)
+}
+
+func render() -> CGImage {
+    let context = CGContext(data: nil, width: 1024, height: 1024, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    let body = rounded(100, 100, 824, 824, 186)
+    context.saveGState(); context.addPath(body); context.clip()
+    context.setFillColor(color(0x000000)); context.fill(CGRect(x: 0, y: 0, width: 1024, height: 1024))
+    glow(context, P(x: 330, y: 700), 330, 0x00d5ff, 0.30); glow(context, P(x: 720, y: 330), 350, 0x7b4dff, 0.34)
+    motif(context)
+    context.restoreGState()
+    stroke(context, rounded(102, 102, 820, 820, 184), 4, 0.16)
+    return context.makeImage()!
+}
+
+/// Writes an .icns with every size macOS asks for, downscaled from the 1024 point drawing.
+func writeIcns(_ image: CGImage, to url: URL) throws {
+    let set = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).iconset")
+    try FileManager.default.createDirectory(at: set, withIntermediateDirectories: true)
+    for points in [16, 32, 128, 256, 512] {
+        try png(image, points).write(to: set.appendingPathComponent("icon_\(points)x\(points).png"))
+        try png(image, points * 2).write(to: set.appendingPathComponent("icon_\(points)x\(points)@2x.png"))
+    }
+    let iconutil = Process()
+    iconutil.executableURL = URL(fileURLWithPath: "/usr/bin/iconutil")
+    iconutil.arguments = ["-c", "icns", set.path, "-o", url.path]
+    try iconutil.run()
+    iconutil.waitUntilExit()
+    try FileManager.default.removeItem(at: set)
+    guard iconutil.terminationStatus == 0 else { throw CocoaError(.fileWriteUnknown) }
+}
+
+func png(_ image: CGImage, _ size: Int) -> Data {
     let context = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0,
                             space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-    let scale = CGFloat(size) / 1024
-    context.scaleBy(x: scale, y: scale)
-    draw(context)
+    context.interpolationQuality = .high
+    context.draw(image, in: CGRect(x: 0, y: 0, width: size, height: size))
     return NSBitmapImageRep(cgImage: context.makeImage()!).representation(using: .png, properties: [:])!
 }
 
 let root = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent().deletingLastPathComponent()
-let set = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).iconset")
-try FileManager.default.createDirectory(at: set, withIntermediateDirectories: true)
-for points in [16, 32, 128, 256, 512] {
-    try png(points).write(to: set.appendingPathComponent("icon_\(points)x\(points).png"))
-    try png(points * 2).write(to: set.appendingPathComponent("icon_\(points)x\(points)@2x.png"))
-}
-let iconutil = Process()
-iconutil.executableURL = URL(fileURLWithPath: "/usr/bin/iconutil")
-iconutil.arguments = ["-c", "icns", set.path, "-o", root.appendingPathComponent("Resources/AppIcon.icns").path]
-try iconutil.run()
-iconutil.waitUntilExit()
-try png(256).write(to: root.appendingPathComponent("docs/icon.png"))
-try FileManager.default.removeItem(at: set)
-print("Wrote Resources/AppIcon.icns, exit \(iconutil.terminationStatus)")
+let image = render()
+try writeIcns(image, to: root.appendingPathComponent("Resources/AppIcon.icns"))
+try png(image, 256).write(to: root.appendingPathComponent("docs/icon.png"))
+print("Wrote Resources/AppIcon.icns and docs/icon.png")
