@@ -21,6 +21,7 @@ A free native database client for macOS, written in SwiftUI with Liquid Glass. E
 - Cell editing with the SQL shown before it runs, in one transaction.
 - Export to CSV and JSON.
 - Connections are read-only until you turn writes on; production connections are labelled PROD.
+- Table view: tabs, pages, sorting, search in data with filtering, adding and deleting rows with a review of the SQL, DDL, export to CSV, JSON and SQL `INSERT`.
 - Autocomplete in the SQL console: keywords, tables, columns and aliases. Esc asks for suggestions, ↑↓ choose, ⇥ or ↩ insert.
 - Passwords are kept in the Keychain. No accounts, no analytics.
 
@@ -30,9 +31,13 @@ Planned: MySQL/MariaDB, ClickHouse, MongoDB, Redis.
 | --- | --- | --- |
 | ![Choose the database](docs/screenshots/add-type.png) | ![Diagram](docs/screenshots/diagram.png) | ![Console](docs/screenshots/editor.png) |
 
-| Autocomplete |
-| --- |
-| ![Autocomplete](docs/screenshots/completion.png) |
+| Table | Search in data |
+| --- | --- |
+| ![Table](docs/screenshots/table.png) | ![Search](docs/screenshots/search.png) |
+
+| Autocomplete | DDL |
+| --- | --- |
+| ![Autocomplete](docs/screenshots/completion.png) | ![DDL](docs/screenshots/ddl.png) |
 
 | Edit cells | Review the SQL |
 | --- | --- |

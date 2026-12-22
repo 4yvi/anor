@@ -156,11 +156,25 @@ public protocol DatabaseDriver: Sendable {
     func tables() async throws -> [TableInfo]
     func rows(of table: TableInfo, page: Page) async throws -> ResultSet
     func query(_ text: String, limit: Int) async throws -> ResultSet
+    /// The SQL that creates the table.
+    func definition(of table: TableInfo) async throws -> String
     /// Runs the statements in one transaction. Each must change exactly one row, otherwise nothing is saved.
     func apply(_ statements: [String]) async throws
 }
 
 extension DatabaseDriver {
+    /// Built from what is known about the table, for engines that cannot give the original.
+    public func definition(of table: TableInfo) async throws -> String {
+        let keys = table.columns.filter(\.isPrimaryKey).map { SQLiteDriver.quote($0.name) }
+        var lines = table.columns.map { "    \(SQLiteDriver.quote($0.name)) \($0.type)" }
+        if !keys.isEmpty { lines.append("    PRIMARY KEY (\(keys.joined(separator: ", ")))") }
+        lines += table.foreignKeys.map {
+            "    FOREIGN KEY (\(SQLiteDriver.quote($0.column))) REFERENCES "
+                + "\(SQLiteDriver.quote($0.referencedTable)) (\(SQLiteDriver.quote($0.referencedColumn)))"
+        }
+        return "CREATE TABLE \(SQLiteDriver.quote(table.name)) (\n" + lines.joined(separator: ",\n") + "\n);"
+    }
+
     public func rows(of table: TableInfo, limit: Int) async throws -> ResultSet {
         try await rows(of: table, page: Page(limit: limit))
     }

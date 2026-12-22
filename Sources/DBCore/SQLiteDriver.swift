@@ -106,6 +106,22 @@ public actor SQLiteDriver: DatabaseDriver {
         return position < keys.count ? keys[position][1] : nil
     }
 
+    /// The statements as they were written: the table or view first, then its indexes and triggers.
+    static func definitionQuery(_ name: String) -> String {
+        "SELECT sql FROM sqlite_schema WHERE tbl_name = '\(name.replacingOccurrences(of: "'", with: "''"))' "
+            + "AND sql IS NOT NULL ORDER BY type NOT IN ('table', 'view'), type, name"
+    }
+
+    static func script(_ result: ResultSet) throws -> String {
+        let statements = result.rows.compactMap { $0.first ?? nil }
+        if statements.isEmpty { throw DatabaseError(message: "No definition is stored for this table.") }
+        return statements.map { $0 + ";" }.joined(separator: "\n\n")
+    }
+
+    public func definition(of table: TableInfo) async throws -> String {
+        try Self.script(try await query(Self.definitionQuery(table.name), limit: 1_000))
+    }
+
     public func rows(of table: TableInfo, page: Page) async throws -> ResultSet {
         let keys = table.columns.filter(\.isPrimaryKey).map(\.name)
         var result = try await query("SELECT * FROM \(Self.quote(table.name))" + page.clause(keys: keys),

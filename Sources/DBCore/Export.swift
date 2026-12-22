@@ -14,6 +14,27 @@ public enum Export {
         return ([header] + body).joined(separator: "\r\n") + "\r\n"
     }
 
+    /// One `INSERT` per row. Binary values cannot be written as text and become NULL, with a note.
+    public static func sqlInserts(_ result: ResultSet, table: TableInfo, engine: Engine) -> String {
+        let name = table.sqlName ?? SQLiteDriver.quote(table.name)
+        let columns = result.columns.map { SQLiteDriver.quote($0.name) }.joined(separator: ", ")
+        var hasBinary = false
+        let lines = result.rows.map { row in
+            let values = row.map { value -> String in
+                guard let value else { return "NULL" }
+                if TableEdit.isBlob(value) {
+                    hasBinary = true
+                    return "NULL"
+                }
+                let quoted = "'" + value.replacingOccurrences(of: "'", with: "''") + "'"
+                return engine == .postgres && value.contains("\\")
+                    ? "E" + quoted.replacingOccurrences(of: "\\", with: "\\\\") : quoted
+            }
+            return "INSERT INTO \(name) (\(columns)) VALUES (\(values.joined(separator: ", ")));\n"
+        }
+        return (hasBinary ? "-- Binary values are not exported.\n" : "") + lines.joined()
+    }
+
     public static func json(_ result: ResultSet) throws -> Data {
         let objects: [[String: Any]] = result.rows.map { row in
             var object: [String: Any] = [:]

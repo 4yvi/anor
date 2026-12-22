@@ -113,6 +113,23 @@ struct PostgresServerTests {
         await #expect(throws: DatabaseError.self) { try await driver().apply(statements) }
     }
 
+    @Test func rebuildsTheTableDefinition() async throws {
+        let writer = driver(writable: true)
+        _ = try await writer.query("""
+            DROP TABLE IF EXISTS defined;
+            CREATE TABLE defined (id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, name text NOT NULL DEFAULT 'x');
+            CREATE INDEX defined_name ON defined (name);
+            """, limit: 0)
+        let table = try #require(try await writer.tables().first { $0.name == "defined" })
+        let script = try await writer.definition(of: table)
+        #expect(script.contains("id integer GENERATED ALWAYS AS IDENTITY NOT NULL"))
+        #expect(script.contains("name text DEFAULT 'x'::text NOT NULL"))
+        #expect(script.contains("PRIMARY KEY (id)"))
+        #expect(script.contains("CREATE INDEX defined_name ON public.defined"))
+        // The script runs as it is.
+        _ = try await writer.query("DROP TABLE defined;" + script, limit: 0)
+    }
+
     @Test func cancellingStopsARunningQuery() async throws {
         let slow = driver()
         try await slow.connect()

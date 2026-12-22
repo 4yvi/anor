@@ -31,6 +31,10 @@ public actor RemoteSQLiteDriver: DatabaseDriver {
         return result
     }
 
+    public func definition(of table: TableInfo) async throws -> String {
+        try SQLiteDriver.script(try await query(SQLiteDriver.definitionQuery(table.name), limit: 1_000))
+    }
+
     public func rows(of table: TableInfo, page: Page) async throws -> ResultSet {
         let keys = table.columns.filter(\.isPrimaryKey).map(\.name)
         var result = try await query("SELECT * FROM \(SQLiteDriver.quote(table.name))" + page.clause(keys: keys),

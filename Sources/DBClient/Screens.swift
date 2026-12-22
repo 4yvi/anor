@@ -414,6 +414,8 @@ struct StatCard: View {
 struct ExportMenu: View {
     let result: ResultSet
     let name: String
+    /// Set for a table: rows can then be written back as `INSERT` statements.
+    var table: (info: TableInfo, engine: Engine)?
     @Environment(AppModel.self) private var model
 
     var body: some View {
@@ -421,6 +423,11 @@ struct ExportMenu: View {
             if result.isTruncated { Text("Exports the \(result.rows.count.formatted()) rows shown") }
             Button("CSV…") { save("csv") { Data(Export.csv(result).utf8) } }
             Button("JSON…") { save("json") { try Export.json(result) } }
+            if let table {
+                Button("SQL Inserts…") {
+                    save("sql") { Data(Export.sqlInserts(result, table: table.info, engine: table.engine).utf8) }
+                }
+            }
         }
         .menuStyle(.button)
         .fixedSize()

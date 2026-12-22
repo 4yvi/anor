@@ -51,3 +51,37 @@ import Testing
         #expect(try await ids(Page(offset: 3, limit: 3, sort: byName)).0 == ["3", "5"])
     }
 }
+
+@Suite struct DefinitionTests {
+    private func database() async throws -> SQLiteDriver {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
+        let driver = try SQLiteDriver(path: path, create: true)
+        _ = try await driver.query("""
+            CREATE TABLE t(id INTEGER PRIMARY KEY, note TEXT);
+            CREATE INDEX t_note ON t(note);
+            INSERT INTO t VALUES (1, 'it''s'), (2, NULL);
+            """, limit: 1)
+        return driver
+    }
+
+    @Test func showsTheTableAndItsIndexes() async throws {
+        let driver = try await database()
+        let table = try #require(try await driver.tables().first)
+        #expect(try await driver.definition(of: table)
+            == "CREATE TABLE t(id INTEGER PRIMARY KEY, note TEXT);\n\nCREATE INDEX t_note ON t(note);")
+    }
+
+    @Test func exportedInsertsRebuildTheRows() async throws {
+        let driver = try await database()
+        let table = try #require(try await driver.tables().first)
+        let data = try await driver.rows(of: table, limit: 10)
+        let script = Export.sqlInserts(data, table: table, engine: .sqlite)
+        #expect(script == """
+            INSERT INTO "t" ("id", "note") VALUES ('1', 'it''s');
+            INSERT INTO "t" ("id", "note") VALUES ('2', NULL);
+
+            """)
+        _ = try await driver.query("DELETE FROM t;" + script, limit: 1)
+        #expect(try await driver.query("SELECT * FROM t ORDER BY id", limit: 10).rows == data.rows)
+    }
+}

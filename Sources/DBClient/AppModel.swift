@@ -30,6 +30,8 @@ final class AppModel {
     var rows = RowCache()
     /// The page and order each table is shown with.
     var pages: [String: Page] = [:]
+    /// Names of the tables open as tabs, per connection.
+    private(set) var openTables: [UUID: [String]] = [:]
     /// Unsaved changes per table, with the rows they were made against. They survive leaving the table.
     var pending: [String: (result: ResultSet, changes: TableChanges)] = [:]
     /// Running reads, one per connection: switching away does not throw their work out.
@@ -174,6 +176,7 @@ final class AppModel {
         Keychain.delete(for: target.id, suffix: Keychain.sshSuffix)
         consoles[target.id]?.reset()
         consoles[target.id] = nil
+        openTables[target.id] = nil
         pending = pending.filter { !$0.key.hasPrefix("\(target.id) ") }
         writable.remove(target.id)
         if connection?.id == target.id {
@@ -360,6 +363,23 @@ final class AppModel {
     func show(_ target: TableInfo) {
         table = target
         screen = .table
+        guard let id = connection?.id, openTables[id]?.contains(target.name) != true else { return }
+        openTables[id, default: []].append(target.name)
+    }
+
+    /// Closing the current tab moves to its neighbour; closing the last one returns to the database.
+    func closeTable(_ name: String) {
+        guard let id = connection?.id, let index = openTables[id]?.firstIndex(of: name) else { return }
+        openTables[id]?.remove(at: index)
+        guard table?.name == name else { return }
+        let rest = openTables[id] ?? []
+        let next = rest.isEmpty ? nil : rest[min(index, rest.count - 1)]
+        if let next, let found = tables.first(where: { $0.name == next }) {
+            show(found)
+        } else {
+            table = nil
+            screen = .database
+        }
     }
 
     func runConsole(_ text: String, tab: Int, on target: ConnectionInfo) {

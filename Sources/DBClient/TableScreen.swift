@@ -11,10 +11,17 @@ struct TableScreen: View {
     @State private var changes = TableChanges()
     @State private var selection: Set<Int> = []
     @State private var review: Review?
+    @State private var definition: Definition?
     @State private var search = GridSearch()
     @State private var showSearch = CommandLine.arguments.contains("--find")
     /// The match the arrows stand on.
     @State private var match = 0
+
+    private struct Definition: Identifiable {
+        let id = UUID()
+        let table: String
+        let script: String
+    }
 
     private struct Review: Identifiable {
         let id = UUID()
@@ -30,6 +37,7 @@ struct TableScreen: View {
                 .onChange(of: model.writable.contains(connection.id)) { changes = TableChanges(loaded: changes.loaded) }
                 .onChange(of: changes) { keep(connection, table) }
                 .onChange(of: search) { match = 0 }
+                .sheet(item: $definition) { DefinitionSheet(table: $0.table, script: $0.script) }
                 .sheet(item: $review) { review in
                     ReviewSheet(connection: connection, statements: review.statements) {
                         try await model.driver(for: connection).apply(review.statements)
@@ -49,12 +57,16 @@ struct TableScreen: View {
                 Button("All \(connection.engine.objectsTitle.lowercased())", systemImage: "chevron.left") {
                     model.screen = .database
                 }
-                if let result { ExportMenu(result: result, name: table.name) }
+                if let result {
+                    ExportMenu(result: result, name: table.name,
+                               table: ConsoleLanguage(connection.engine) == .sql ? (table, connection.engine) : nil)
+                }
                 if connection.engine == .sqlite || connection.engine == .postgres {
                     WritesButton(connection: connection)
                 }
                 Button("Columns", systemImage: "sidebar.trailing") { withAnimation { showInspector.toggle() } }
             }
+            tabs(connection)
             HStack(spacing: 14) {
                 Card {
                     toolbar(connection, table)
@@ -64,6 +76,49 @@ struct TableScreen: View {
                 if showInspector { columns(table) }
             }
         }
+    }
+
+    /// The open tables of this database. ⌘W closes the current one.
+    private func tabs(_ connection: ConnectionInfo) -> some View {
+        let names = (model.openTables[connection.id] ?? []).filter { name in model.tables.contains { $0.name == name } }
+        return HStack(spacing: 6) {
+            ScrollView(.horizontal) {
+                HStack(spacing: 6) {
+                    ForEach(names, id: \.self) { name in tab(name, connection) }
+                }
+            }
+            .scrollIndicators(.never)
+            Spacer(minLength: 0)
+        }
+        .background {
+            Button("Close table") { if let name = model.table?.name { model.closeTable(name) } }
+                .keyboardShortcut("w")
+                .opacity(0)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func tab(_ name: String, _ connection: ConnectionInfo) -> some View {
+        let isSelected = model.table?.name == name
+        return HStack(spacing: 8) {
+            Button {
+                if let found = model.tables.first(where: { $0.name == name }) { model.show(found) }
+            } label: {
+                Label(name, systemImage: "tablecells").lineLimit(1)
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+            if connection.isProduction { ProductionBadge() }
+            if model.pending["\(connection.id) \(name)"] != nil {
+                Circle().fill(.yellow).frame(width: 6, height: 6).accessibilityLabel("Unsaved changes")
+            }
+            Button("Close \(name)", systemImage: "xmark") { model.closeTable(name) }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.plain)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+        .tabChip(isSelected: isSelected)
     }
 
     private func subtitle(_ connection: ConnectionInfo, _ table: TableInfo) -> String {
@@ -137,6 +192,15 @@ struct TableScreen: View {
             separator
             iconButton("Find in data (⌘F)", "magnifyingglass", isActive: showSearch) { showSearch.toggle() }
                 .keyboardShortcut("f")
+            if ConsoleLanguage(connection.engine) == .sql {
+                Button("DDL") { showDefinition(connection, table) }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12, weight: .semibold))
+                    .padding(.horizontal, 8)
+                    .frame(height: 24)
+                    .contentShape(.rect)
+                    .help("Show the SQL that creates this table")
+            }
             Spacer()
             if let readAt, let duration {
                 Text("\(timeText(duration)) · \(readAt.formatted(date: .omitted, time: .shortened))")
@@ -172,6 +236,17 @@ struct TableScreen: View {
         }
         iconButton("Review and apply (⌘S)", "arrow.up", isOn: !changes.isEmpty) {
             if let result { startReview(connection, table, result) }
+        }
+    }
+
+    private func showDefinition(_ connection: ConnectionInfo, _ table: TableInfo) {
+        Task {
+            do {
+                let script = try await model.driver(for: connection).definition(of: table)
+                definition = Definition(table: table.name, script: script)
+            } catch {
+                model.failure = error.localizedDescription
+            }
         }
     }
 
@@ -383,6 +458,7 @@ struct TableScreen: View {
             // For screenshots: `--find` searches, `--edit` fills in two changes, `--review` opens them.
             let flags = CommandLine.arguments
             if flags.contains("--demo"), flags.contains("--find") { search.text = "shipped" }
+            if flags.contains("--demo"), flags.contains("--ddl") { showDefinition(connection, table) }
             if flags.contains("--demo"), flags.contains("--edit"), data.rows.count > 3 {
                 if !canWrite(connection) { model.setWritable(true, for: connection) }
                 try? await Task.sleep(for: .milliseconds(500))
@@ -395,5 +471,36 @@ struct TableScreen: View {
         } catch {
             if !Task.isCancelled { failure = error.localizedDescription }
         }
+    }
+}
+
+/// The SQL that creates a table, to read or copy.
+struct DefinitionSheet: View {
+    let table: String
+    let script: String
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("DDL · \(table)").font(.title2.weight(.semibold))
+            ScrollView {
+                Text(script)
+                    .font(.system(.body, design: .monospaced))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+            }
+            .background(Theme.wellFill, in: .rect(cornerRadius: 10))
+            HStack {
+                Spacer()
+                Button("Copy") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(script, forType: .string)
+                }
+                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 620, height: 420)
     }
 }
