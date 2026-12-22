@@ -153,12 +153,12 @@ struct DatabaseScreen: View {
 
     @ViewBuilder private func list(_ tables: [TableInfo], engine: Engine) -> some View {
                 HStack {
-                    Text("Name")
+                    sortHeader("Name", .name)
                     Spacer()
-                    Text(engine.rowsTitle).frame(width: 110, alignment: .trailing)
-                    Text(engine == .redis || engine == .mongodb ? "Fields" : "Columns")
+                    sortHeader(engine.rowsTitle, .rows).frame(width: 110, alignment: .trailing)
+                    sortHeader(engine == .redis || engine == .mongodb ? "Fields" : "Columns", .columns)
                         .frame(width: 90, alignment: .trailing)
-                    Text("Size").frame(width: 100, alignment: .trailing)
+                    sortHeader("Size", .size).frame(width: 100, alignment: .trailing)
                 }
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
@@ -174,12 +174,30 @@ struct DatabaseScreen: View {
                     ScrollView {
                         LazyVStack(spacing: 2) {
                             let largest = max(1, tables.compactMap(\.rowCount).max() ?? 1)
-                            ForEach(tables.sorted { ($0.rowCount ?? 0) > ($1.rowCount ?? 0) }) {
+                            ForEach(model.tableOrder.sorted(tables)) {
                                 row($0, engine: engine, largest: largest)
                             }
                         }
                     }
                 }
+    }
+
+    /// A column title that sorts the list; the arrow marks the column in use.
+    private func sortHeader(_ title: String, _ key: TableOrder.Key) -> some View {
+        let order = model.tableOrder
+        return Button { model.tableOrder.toggle(key) } label: {
+            HStack(spacing: 4) {
+                Text(title)
+                if order.key == key {
+                    Image(systemName: order.ascending ? "chevron.up" : "chevron.down").font(.caption2.weight(.bold))
+                }
+            }
+            .foregroundStyle(order.key == key ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .help("Sort by \(title.lowercased())")
+        .accessibilityValue(order.key == key ? (order.ascending ? "ascending" : "descending") : "")
     }
 
     private func row(_ table: TableInfo, engine: Engine, largest: Int) -> some View {

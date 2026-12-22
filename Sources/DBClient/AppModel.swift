@@ -43,6 +43,7 @@ final class AppModel {
         let text = search.trimmingCharacters(in: .whitespaces)
         return text.isEmpty ? tables : tables.filter { $0.name.localizedCaseInsensitiveContains(text) }
     }
+    var tableOrder = TableOrder()
     var showSidebar = true
     var failure: String?
     /// Console tabs per connection: texts, results and running queries outlive the screen.

@@ -85,3 +85,33 @@ import Testing
         #expect(try await driver.query("SELECT * FROM t ORDER BY id", limit: 10).rows == data.rows)
     }
 }
+
+@Suite struct TableOrderTests {
+    private let tables: [TableInfo] = [
+        TableInfo(name: "b10", rowCount: 5, byteSize: nil, columns: []),
+        TableInfo(name: "b2", rowCount: 5, byteSize: 10, columns: []),
+        TableInfo(name: "a", rowCount: nil, byteSize: 30, columns: []),
+        TableInfo(name: "c", rowCount: 9, byteSize: 20, columns: [])
+    ]
+
+    private func names(_ order: TableOrder) -> [String] { order.sorted(tables).map(\.name) }
+
+    @Test func startsWithTheLargestAndKeepsUnknownsLast() {
+        var order = TableOrder()
+        #expect(names(order) == ["c", "b2", "b10", "a"])
+        order.toggle(.rows)
+        #expect(names(order) == ["b2", "b10", "c", "a"])
+        order.toggle(.size)
+        #expect(names(order) == ["a", "c", "b2", "b10"])
+        order.toggle(.size)
+        #expect(names(order) == ["b2", "c", "a", "b10"])
+    }
+
+    @Test func namesStartFromAAndCompareNumbersAsNumbers() {
+        var order = TableOrder()
+        order.toggle(.name)
+        #expect(names(order) == ["a", "b2", "b10", "c"])
+        order.toggle(.name)
+        #expect(names(order) == ["c", "b10", "b2", "a"])
+    }
+}

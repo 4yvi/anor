@@ -26,3 +26,4 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - Open tables as tabs, the DDL of a table, and export as SQL `INSERT` statements.
 - Grid lines in both directions; text is centred in its row, so the selection no longer looks shifted.
 - Opening the search in a table puts the cursor in its field.
+- The tables on the database overview sort by name, rows, columns or size.

@@ -78,3 +78,42 @@ public struct GridSearch: Equatable, Sendable {
         return found
     }
 }
+
+/// The order of the tables on the database overview.
+public struct TableOrder: Hashable, Sendable {
+    public enum Key: Sendable { case name, rows, columns, size }
+
+    public var key: Key
+    public var ascending: Bool
+
+    public init(key: Key = .rows, ascending: Bool = false) {
+        self.key = key
+        self.ascending = ascending
+    }
+
+    /// A click on a header. Names start from A, numbers from the largest; a second click reverses.
+    public mutating func toggle(_ clicked: Key) {
+        ascending = key == clicked ? !ascending : clicked == .name
+        key = clicked
+    }
+
+    /// Unknown counts and sizes stay at the end either way; equal values go by name.
+    public func sorted(_ tables: [TableInfo]) -> [TableInfo] {
+        tables.sorted { first, second in
+            let byName = first.name.localizedStandardCompare(second.name) == .orderedAscending
+            let values: (Int?, Int?)
+            switch key {
+            case .name: return ascending ? byName : second.name.localizedStandardCompare(first.name) == .orderedAscending
+            case .rows: values = (first.rowCount, second.rowCount)
+            case .columns: values = (first.columns.count, second.columns.count)
+            case .size: values = (first.byteSize, second.byteSize)
+            }
+            return switch values {
+            case let (a?, b?) where a != b: ascending ? a < b : a > b
+            case (_?, nil): true
+            case (nil, _?): false
+            default: byName
+            }
+        }
+    }
+}
