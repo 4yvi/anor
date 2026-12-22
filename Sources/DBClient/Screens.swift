@@ -66,7 +66,6 @@ struct ConnectionsScreen: View {
 /// Opened when a database is picked: what is inside and how big it is.
 struct DatabaseScreen: View {
     @Environment(AppModel.self) private var model
-    @State private var showDiagram = CommandLine.arguments.contains("--diagram")
 
     var body: some View {
         if let connection = model.connection {
@@ -93,57 +92,63 @@ struct DatabaseScreen: View {
                          subtitle: subtitle(connection),
                          engine: engine) {
                 Button("Refresh", systemImage: "arrow.clockwise") { model.reload() }
-                Button("Console", systemImage: "terminal") { model.screen = .editor }
-            }
-            HStack(spacing: 14) {
-                StatCard(title: engine.objectsTitle, value: isWaiting ? nil : tables.count.formatted(),
-                         symbol: "tablecells")
-                StatCard(title: engine.rowsTitle,
-                         value: isWaiting ? nil : (tables.contains(where: \.isEstimate) ? "~" : "")
-                             + tables.compactMap(\.rowCount).reduce(0, +).formatted(), symbol: "number")
-                StatCard(title: "Size", value: isWaiting ? nil : sizes.isEmpty ? "—" : byteText(sizes.reduce(0, +)),
-                         symbol: "internaldrive")
             }
             // Only engines with foreign keys have something to draw.
             let hasSchema = engine != .redis && engine != .mongodb && engine != .clickhouse
-            Card {
-                HStack(spacing: 12) {
-                    if hasSchema {
-                        Picker("View", selection: $showDiagram) {
-                            Text(engine.objectsTitle).tag(false)
-                            Text("Diagram").tag(true)
-                        }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .fixedSize()
-                    } else {
-                        Text(engine.objectsTitle).font(.headline)
-                    }
-                    Spacer()
-                    // The diagram always shows the whole schema: links would be lost with hidden tables.
-                    if !(hasSchema && showDiagram) {
-                        @Bindable var model = model
-                        if !model.search.isEmpty {
-                            Text("\(model.foundTables.count) of \(tables.count)").foregroundStyle(.secondary)
-                        }
-                        SearchField(prompt: "Find a \(engine == .redis || engine == .mongodb ? "name" : "table")",
-                                    text: $model.search) {}
-                            .frame(width: 280)
-                    }
-                }
-                if hasSchema && showDiagram && !tables.isEmpty {
-                    SchemaDiagram(tables: tables, tint: engine.tint) { model.show($0) }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .id(connection.id)
-                } else if tables.isEmpty || !model.foundTables.isEmpty {
-                    list(model.foundTables, engine: engine)
-                } else {
-                    ContentUnavailableView.search(text: model.search)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
+            let section = model.section == .diagram && !hasSchema ? .tables : model.section
+            HStack(spacing: 6) {
+                sectionTab(engine.objectsTitle, .tables, shown: section)
+                if hasSchema { sectionTab("Diagram", .diagram, shown: section) }
+                sectionTab("Console", .console, shown: section)
+                Spacer()
             }
-            .frame(maxHeight: .infinity, alignment: .top)
+            if section == .console {
+                ConsoleView(connection: connection).id(connection.id)
+            } else {
+                HStack(spacing: 14) {
+                    StatCard(title: engine.objectsTitle, value: isWaiting ? nil : tables.count.formatted(),
+                             symbol: "tablecells")
+                    StatCard(title: engine.rowsTitle,
+                             value: isWaiting ? nil : (tables.contains(where: \.isEstimate) ? "~" : "")
+                                 + tables.compactMap(\.rowCount).reduce(0, +).formatted(), symbol: "number")
+                    StatCard(title: "Size", value: isWaiting ? nil : sizes.isEmpty ? "—" : byteText(sizes.reduce(0, +)),
+                             symbol: "internaldrive")
+                }
+                Card {
+                    // The diagram always shows the whole schema: links would be lost with hidden tables.
+                    if section == .tables {
+                        @Bindable var model = model
+                        HStack(spacing: 12) {
+                            SearchField(prompt: "Find a \(engine == .redis || engine == .mongodb ? "name" : "table")",
+                                        text: $model.search) {}
+                                .frame(width: 280)
+                            if !model.search.isEmpty {
+                                Text("\(model.foundTables.count) of \(tables.count)").foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    if section == .diagram && !tables.isEmpty {
+                        SchemaDiagram(tables: tables, tint: engine.tint) { model.show($0) }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .id(connection.id)
+                    } else if tables.isEmpty || !model.foundTables.isEmpty {
+                        list(model.foundTables, engine: engine)
+                    } else {
+                        ContentUnavailableView.search(text: model.search)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                }
+                .frame(maxHeight: .infinity, alignment: .top)
+            }
         }
+    }
+
+    private func sectionTab(_ title: String, _ section: DatabaseSection, shown: DatabaseSection) -> some View {
+        Button { model.section = section } label: {
+            Text(title).tabChip(isSelected: section == shown).contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(section == shown ? .isSelected : [])
     }
 
     @ViewBuilder private func list(_ tables: [TableInfo], engine: Engine) -> some View {
@@ -386,30 +391,25 @@ struct TableScreen: View {
     }
 }
 
-struct EditorScreen: View {
+struct ConsoleView: View {
     @Environment(AppModel.self) private var model
+    let connection: ConnectionInfo
     @State private var showHelp = false
 
     var body: some View {
-        if let connection = model.connection {
-            content(connection)
-                .task {
-                    if CommandLine.arguments.contains("--run") && console(connection).selected.result == nil {
-                        run(connection)
-                    }
-                    showHelp = CommandLine.arguments.contains("--cheatsheet")
+        content(connection)
+            .task {
+                if CommandLine.arguments.contains("--run") && console(connection).selected.result == nil {
+                    run(connection)
                 }
-        }
+                showHelp = CommandLine.arguments.contains("--cheatsheet")
+            }
     }
 
-    private func console(_ connection: ConnectionInfo) -> ConsoleTabs {
-        model.consoles[connection.id] ?? ConsoleTabs()
-    }
+    private func console(_ connection: ConnectionInfo) -> ConsoleTabs { model.console(for: connection.id) }
 
     private func change(_ connection: ConnectionInfo, _ edit: (inout ConsoleTabs) -> Void) {
-        var console = console(connection)
-        edit(&console)
-        model.consoles[connection.id] = console
+        model.changeConsole(connection.id, edit)
     }
 
     /// The text of one tab; the first one starts with a sample query.
@@ -437,21 +437,25 @@ struct EditorScreen: View {
         let console = console(connection)
         let tab = console.selected
         return VStack(spacing: 14) {
-            ScreenHeader(title: "Console", subtitle: "\(connection.name) · \(language.rawValue)",
-                         engine: connection.engine) {
-                WritesButton(connection: connection)
-                    .disabled(console.isRunning)
-                Button("Help", systemImage: "questionmark.circle") { showHelp.toggle() }
-                    .keyboardShortcut("/")
-                    .popover(isPresented: $showHelp, arrowEdge: .bottom) {
-                        CheatSheet(language: language) { example in
-                            text(tab, connection).wrappedValue += "\n" + example
-                            showHelp = false
-                        }
+            HStack(spacing: 12) {
+                ConsoleTabBar(console: console) { edit in change(connection, edit) }
+                GlassEffectContainer {
+                    HStack(spacing: 8) {
+                        WritesButton(connection: connection)
+                            .disabled(console.isRunning)
+                        Button("Help", systemImage: "questionmark.circle") { showHelp.toggle() }
+                            .keyboardShortcut("/")
+                            .popover(isPresented: $showHelp, arrowEdge: .bottom) {
+                                CheatSheet(language: language) { example in
+                                    text(tab, connection).wrappedValue += "\n" + example
+                                    showHelp = false
+                                }
+                            }
+                        if let result = tab.result { ExportMenu(result: result, name: "query") }
                     }
-                if let result = tab.result { ExportMenu(result: result, name: "query") }
+                    .buttonStyle(.glass)
+                }
             }
-            ConsoleTabBar(console: console) { edit in change(connection, edit) }
             Card(title: "Result", detail: tab.result.map(rowsText)) {
                 // The card aligns leading; placeholders must fill it to sit in the middle.
                 output(tab).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -548,7 +552,7 @@ struct ConsoleTabBar: View {
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
             if tab.running != nil {
-                Circle().fill(Color.accentColor).frame(width: 6, height: 6).accessibilityLabel("Running")
+                Circle().fill(Theme.selection).frame(width: 6, height: 6).accessibilityLabel("Running")
             }
             if console.tabs.count > 1 {
                 Button("Close \(tab.title)", systemImage: "xmark") { change { $0.close(tab.id) } }
@@ -558,9 +562,7 @@ struct ConsoleTabBar: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
-        .background(Color.white.opacity(isSelected ? 0.12 : 0.04), in: .rect(cornerRadius: 10))
+        .tabChip(isSelected: isSelected)
     }
 }
 

@@ -4,7 +4,12 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum Screen: String {
-    case connections, database, table, editor
+    case connections, database, table
+}
+
+/// The tabs of the database screen.
+enum DatabaseSection {
+    case tables, diagram, console
 }
 
 @MainActor @Observable
@@ -12,6 +17,7 @@ final class AppModel {
     static let rowLimit = 10_000
 
     var screen = Screen.connections
+    var section = DatabaseSection.tables
     private(set) var connections: [ConnectionInfo] = []
     private(set) var connection: ConnectionInfo?
     private(set) var tables: [TableInfo] = []
@@ -88,11 +94,15 @@ final class AppModel {
         if let name = value(after: "--connection"), let match = connections.first(where: { $0.name == name }) {
             open(match)
         }
-        if let target = value(after: "--screen").flatMap(Screen.init) {
+        // `--screen editor` is the console tab of the database screen.
+        let wanted = value(after: "--screen")
+        if let target = wanted == "editor" ? .database : wanted.flatMap(Screen.init) {
             if connection == nil, target != .connections, let first = connections.first { open(first) }
             await connection.flatMap { loads[$0.id] }?.value
             if target == .table { table = tables.first { $0.name == "orders" } ?? tables.first }
             screen = target
+            if wanted == "editor" { section = .console }
+            if arguments.contains("--diagram") { section = .diagram }
         }
     }
 
@@ -316,12 +326,28 @@ final class AppModel {
         }
         connection = target
         screen = .database
+        section = .tables
         if let snapshot = snapshots[target.id] {
             tables = snapshot.tables
         } else {
             tables = []
             if loads[target.id] == nil { load(target) }
         }
+    }
+
+    /// Shows the console tab of a database, with the given query tab selected.
+    func openConsole(_ target: ConnectionInfo, tab: Int? = nil) {
+        open(target)
+        section = .console
+        if let tab { changeConsole(target.id) { $0.select(tab) } }
+    }
+
+    func console(for id: UUID) -> ConsoleTabs { consoles[id] ?? ConsoleTabs() }
+
+    func changeConsole(_ id: UUID, _ edit: (inout ConsoleTabs) -> Void) {
+        var console = console(for: id)
+        edit(&console)
+        consoles[id] = console
     }
 
     func show(_ target: TableInfo) {

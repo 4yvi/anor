@@ -59,7 +59,6 @@ struct RootView: View {
                 } else {
                     switch model.screen {
                     case .table where model.table != nil: TableScreen()
-                    case .editor: EditorScreen()
                     default: DatabaseScreen()
                     }
                 }

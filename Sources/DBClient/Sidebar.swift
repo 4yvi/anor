@@ -38,8 +38,8 @@ struct Sidebar: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     row("Connections", symbol: "square.grid.2x2", screen: .connections)
-                    if model.connection != nil { row("Console", symbol: "terminal", screen: .editor) }
                     if !model.connections.isEmpty { connectionList }
+                    if let connection = model.connection { consoleList(connection) }
                     if !model.tables.isEmpty {
                         tableList
                     } else if model.isLoading {
@@ -67,16 +67,44 @@ struct Sidebar: View {
         }
         header("Databases")
         ForEach(model.connections.filter { activeFilter == nil || $0.engine == activeFilter }) { connection in
-            SidebarRow(isSelected: connection.id == model.connection?.id) {
-                model.open(connection)
-            } label: {
-                EngineBadge(engine: connection.engine)
-                Text(connection.name).lineLimit(1)
-                Spacer()
-                if connection.isProduction { ProductionBadge() }
-                StatusDot(isOnline: model.isOnline(connection))
+            ConnectionRow(connection: connection)
+        }
+    }
+
+    /// The query tabs of the current database. Above the tables, which can be a long list.
+    @ViewBuilder private func consoleList(_ connection: ConnectionInfo) -> some View {
+        let console = model.console(for: connection.id)
+        HStack {
+            header("Consoles")
+            Spacer()
+            Button("New console", systemImage: "plus") {
+                model.openConsole(connection)
+                model.changeConsole(connection.id) { $0.add() }
             }
-            .contextMenu { ConnectionMenu(connection: connection) }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .frame(width: 24, height: 24)
+            .contentShape(.rect)
+            .padding(.top, 8)
+            .help("New console")
+        }
+        ForEach(console.tabs) { tab in
+            SidebarRow(isSelected: model.screen == .database && model.section == .console
+                       && tab.id == console.selected.id) {
+                model.openConsole(connection, tab: tab.id)
+            } label: {
+                Image(systemName: "terminal").foregroundStyle(.secondary).frame(width: 26)
+                Text(tab.title).lineLimit(1)
+                Spacer()
+                if tab.running != nil {
+                    Circle().fill(Theme.selection).frame(width: 6, height: 6).accessibilityLabel("Running")
+                }
+            }
+            .contextMenu {
+                Button("Close") { model.changeConsole(connection.id) { $0.close(tab.id) } }
+                    .disabled(console.tabs.count == 1)
+            }
         }
     }
 
@@ -111,6 +139,44 @@ struct Sidebar: View {
             Text(title)
             Spacer()
         }
+    }
+}
+
+/// A database in the sidebar; pointing at it offers its console.
+struct ConnectionRow: View {
+    @Environment(AppModel.self) private var model
+    let connection: ConnectionInfo
+    @State private var isHovered = false
+
+    private var isCurrent: Bool { connection.id == model.connection?.id && model.screen != .connections }
+    private var isInConsole: Bool { isCurrent && model.screen == .database && model.section == .console }
+
+    var body: some View {
+        SidebarRow(isSelected: connection.id == model.connection?.id) {
+            model.open(connection)
+        } label: {
+            EngineBadge(engine: connection.engine)
+            Text(connection.name).lineLimit(1)
+            Spacer()
+            if connection.isProduction { ProductionBadge() }
+            // Room for the console button, so that nothing moves when it appears.
+            Color.clear.frame(width: 24, height: 1)
+            StatusDot(isOnline: model.isOnline(connection))
+        }
+        .overlay(alignment: .trailing) {
+            // A sibling of the row: a button inside a button would not get its own clicks.
+            Button("Open console of \(connection.name)", systemImage: "terminal") { model.openConsole(connection) }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.plain)
+                .foregroundStyle(isInConsole ? Theme.selection : .secondary)
+                .frame(width: 24, height: 24)
+                .contentShape(.rect)
+                .opacity(isHovered || isInConsole ? 1 : 0)
+                .help("Open console")
+                .padding(.trailing, 24)
+        }
+        .onHover { isHovered = $0 }
+        .contextMenu { ConnectionMenu(connection: connection) }
     }
 }
 
@@ -154,6 +220,7 @@ struct ConnectionMenu: View {
     let connection: ConnectionInfo
 
     var body: some View {
+        Button("Open console") { model.openConsole(connection) }
         Button("Edit…") { model.edit(connection) }
         Button("Remove from list") { model.remove(connection) }
     }

@@ -8,6 +8,8 @@ enum Theme {
     static let cardFill = Color.white.opacity(0.04)
     static let wellFill = Color.black.opacity(0.35)
     static let online = Color(red: 0.36, green: 0.80, blue: 0.56)
+    /// The selected tab: the cyan of the window's glow rather than the system blue.
+    static let selection = Color(red: 0.42, green: 0.84, blue: 0.90)
     static let cardRadius: CGFloat = 20
 }
 
@@ -49,6 +51,19 @@ extension Engine {
         case .mongodb: .green
         case .redis: .red
         }
+    }
+}
+
+extension View {
+    /// The look of every tab in the app.
+    func tabChip(isSelected: Bool) -> some View {
+        padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .foregroundStyle(isSelected ? Theme.selection : Color.secondary)
+            .background(isSelected ? Theme.selection.opacity(0.14) : Color.white.opacity(0.04),
+                        in: .rect(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(Theme.selection.opacity(isSelected ? 0.35 : 0)))
     }
 }
 
