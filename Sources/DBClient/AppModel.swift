@@ -16,7 +16,14 @@ final class AppModel {
     private(set) var connection: ConnectionInfo?
     private(set) var tables: [TableInfo] = []
     private(set) var table: TableInfo?
-    private(set) var isLoading = false
+    var isLoading: Bool { connection.map { loads[$0.id] != nil } ?? false }
+    /// When the table list on screen was read.
+    var loadedAt: Date? { connection.flatMap { snapshots[$0.id]?.date } }
+    /// Table lists and rows already read, so that switching between databases does not read them again.
+    private var snapshots: [UUID: (tables: [TableInfo], date: Date)] = [:]
+    var rows = RowCache()
+    /// Running reads, one per connection: switching away does not throw their work out.
+    private var loads: [UUID: Task<Void, Never>] = [:]
     private(set) var writable: Set<UUID> = []
     var search = ""
     var showSidebar = true
@@ -31,7 +38,6 @@ final class AppModel {
     private var online: Set<UUID> = []
     /// Grows with every reload, so that open data is read again.
     private(set) var generation = 0
-    private var loading: Task<Void, Never>?
     private let arguments = CommandLine.arguments
     /// `--demo` shows invented connections and `--open <file>` a single database; neither touches the saved list.
     private var isTemporary: Bool { arguments.contains("--demo") || arguments.contains("--open") }
@@ -79,7 +85,7 @@ final class AppModel {
         }
         if let target = value(after: "--screen").flatMap(Screen.init) {
             if connection == nil, target != .connections, let first = connections.first { open(first) }
-            await loading?.value
+            await connection.flatMap { loads[$0.id] }?.value
             if target == .table { table = tables.first { $0.name == "orders" } ?? tables.first }
             screen = target
         }
@@ -144,12 +150,12 @@ final class AppModel {
     func remove(_ target: ConnectionInfo) {
         connections.removeAll { $0.id == target.id }
         drop(target.id)
+        forget(target.id)
         Keychain.delete(for: target.id)
         Keychain.delete(for: target.id, suffix: Keychain.sshSuffix)
         drafts[target.id] = nil
         writable.remove(target.id)
         if connection?.id == target.id {
-            loading?.cancel()
             connection = nil
             table = nil
             tables = []
@@ -211,6 +217,7 @@ final class AppModel {
         if info.server != nil { try Keychain.save(form.password, for: id) }
         try Keychain.save(secret, for: id, suffix: Keychain.sshSuffix)
         drop(id)
+        forget(id)
         writable.remove(id)
         drivers[id] = Task { driver }
         online.insert(id)
@@ -290,17 +297,24 @@ final class AppModel {
     func setWritable(_ allow: Bool, for target: ConnectionInfo) {
         if allow { writable.insert(target.id) } else { writable.remove(target.id) }
         drop(target.id)
+        // Nobody should edit values that were read a while ago.
+        if allow && connection?.id == target.id { generation += 1 }
     }
 
+    /// Shows a database, from the cache when it has been read before.
     func open(_ target: ConnectionInfo) {
         if target.id != connection?.id {
-            tables = []
             table = nil
             search = ""
         }
         connection = target
         screen = .database
-        reload()
+        if let snapshot = snapshots[target.id] {
+            tables = snapshot.tables
+        } else {
+            tables = []
+            if loads[target.id] == nil { load(target) }
+        }
     }
 
     func show(_ target: TableInfo) {
@@ -308,26 +322,41 @@ final class AppModel {
         screen = .table
     }
 
-    /// Reads the table list again. Only the latest request may publish its answer.
+    /// Reads the database again, forgetting what was cached.
     func reload() {
         guard let target = connection else { return }
-        loading?.cancel()
-        isLoading = true
-        loading = Task {
+        forget(target.id)
+        load(target)
+    }
+
+    private func forget(_ id: UUID) {
+        loads[id]?.cancel()
+        loads[id] = nil
+        snapshots[id] = nil
+        rows.remove(connection: id)
+    }
+
+    private func load(_ target: ConnectionInfo) {
+        loads[target.id] = Task {
             do {
                 let found = try await driver(for: target).tables()
                 guard !Task.isCancelled else { return }
-                tables = found
-                table = table.flatMap { old in found.first { $0.name == old.name } }
-                generation += 1
+                snapshots[target.id] = (found, Date())
+                if connection?.id == target.id {
+                    tables = found
+                    table = table.flatMap { old in found.first { $0.name == old.name } }
+                    generation += 1
+                }
             } catch {
                 guard !Task.isCancelled else { return }
-                tables = []
-                table = nil
                 drop(target.id)
+                if connection?.id == target.id {
+                    tables = []
+                    table = nil
+                }
                 failure = "\(target.name): \(error.localizedDescription)"
             }
-            isLoading = false
+            loads[target.id] = nil
         }
     }
 }

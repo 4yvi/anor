@@ -74,9 +74,12 @@ struct DatabaseScreen: View {
         }
     }
 
+    private func clockText(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
+
     private func subtitle(_ connection: ConnectionInfo) -> String {
         let text = "\(connection.engine.rawValue) · \((connection.location as NSString).abbreviatingWithTildeInPath)"
-        return connection.remote == nil ? text : "\(text) · live over SSH"
+        let place = connection.remote == nil ? text : "\(text) · live over SSH"
+        return model.loadedAt.map { "\(place) · loaded \(clockText($0))" } ?? place
     }
 
     private func content(_ connection: ConnectionInfo) -> some View {
@@ -185,6 +188,7 @@ struct TableScreen: View {
     @State private var result: ResultSet?
     @State private var failure: String?
     @State private var duration: Duration?
+    @State private var readAt: Date?
     @State private var edits: CellEdits = [:]
     @State private var review: Review?
 
@@ -263,6 +267,9 @@ struct TableScreen: View {
                 if connection.engine == .sqlite || connection.engine == .postgres {
                     WritesButton(connection: connection)
                 }
+                Button("Refresh", systemImage: "arrow.clockwise") { model.reload() }
+                    .labelStyle(.iconOnly)
+                    .help("Read again (⌘R)")
                 Button("Columns", systemImage: "sidebar.trailing") { withAnimation { showInspector.toggle() } }
             }
             HStack(spacing: 14) {
@@ -273,7 +280,10 @@ struct TableScreen: View {
                         StatCard(title: "Size", value: table.byteSize.map(byteText) ?? "—", symbol: "internaldrive")
                         StatCard(title: "Load time", value: duration.map(timeText) ?? "—", symbol: "clock")
                     }
-                    Card(title: "Data", detail: result.map(rowsText)) {
+                    Card(title: "Data", detail: result.map { data in
+                        readAt.map { "\(rowsText(data)) · loaded \($0.formatted(date: .omitted, time: .shortened))" }
+                            ?? rowsText(data)
+                    }) {
                         if let result {
                             let editable = canWrite(connection)
                                 && TableEdit.obstacle(table: table, result: result) == nil
@@ -321,13 +331,24 @@ struct TableScreen: View {
         duration = nil
         edits = [:]
         review = nil
+        readAt = nil
+        if !canWrite(connection), let cached = model.rows.entry(connection: connection.id, table: table.name) {
+            result = cached.result
+            duration = cached.duration
+            readAt = cached.date
+            return
+        }
         do {
             let driver = try await model.driver(for: connection)
             let start = ContinuousClock.now
             let data = try await driver.rows(of: table, limit: AppModel.rowLimit)
             guard !Task.isCancelled else { return }
-            duration = ContinuousClock.now - start
+            let took = ContinuousClock.now - start
+            duration = took
             result = data
+            let entry = RowCache.Entry(result: data, duration: took)
+            readAt = entry.date
+            model.rows.store(entry, connection: connection.id, table: table.name)
             // For screenshots: `--edit` fills in two changes, `--review` opens them.
             let flags = CommandLine.arguments
             if flags.contains("--demo"), flags.contains("--edit"), data.rows.count > 3 {
@@ -458,6 +479,7 @@ struct EditorScreen: View {
                 // A stopped or replaced run must not overwrite what is on screen.
                 guard !Task.isCancelled else { return }
                 result = data
+                // Anything may have changed, including the structure.
                 if model.writable.contains(connection.id) { model.reload() }
             } catch {
                 guard !Task.isCancelled else { return }
