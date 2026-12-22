@@ -1,0 +1,61 @@
+# DB Client
+
+[![CI](https://github.com/4yvi/db-client/actions/workflows/ci.yml/badge.svg)](https://github.com/4yvi/db-client/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+A free native database client for macOS, written in SwiftUI with Liquid Glass. English | [Русский](README.ru.md)
+
+> Early development. SQLite and PostgreSQL work today, data is read and queried but not yet edited in the grid. The PostgreSQL protocol and authentication code is our own and has not had an independent security review.
+
+![Database overview](docs/screenshots/database.png)
+
+## Features
+
+- **SQLite**: a file on your Mac, or a file on a server read live over SSH.
+- **PostgreSQL**: directly or through an SSH tunnel, SCRAM-SHA-256, TLS with certificate verification.
+- Step-by-step "Add database" screen.
+- Overview of tables with row counts and sizes, and a diagram of relationships by foreign keys.
+- Console with syntax highlighting and a short cheat sheet.
+- Export to CSV and JSON.
+- Connections are read-only until you turn writes on; production connections are marked red.
+- Passwords are kept in the Keychain. No accounts, no analytics.
+
+Planned: cell editing, autocomplete, MySQL/MariaDB, ClickHouse, MongoDB, Redis.
+
+| Add a database | Relationships | Console |
+| --- | --- | --- |
+| ![Choose the database](docs/screenshots/add-type.png) | ![Diagram](docs/screenshots/diagram.png) | ![Console](docs/screenshots/editor.png) |
+
+Screenshots use invented demo data (`--demo`), which also shows engines that are not supported yet.
+
+## Install
+
+Requires macOS 26 or later on Apple silicon. There are no releases yet: build from source (below).
+
+The app is ad-hoc signed (no paid Apple Developer ID). If macOS blocks a downloaded build, run:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/DBClient.app
+```
+
+## Servers over SSH
+
+The app uses the system `ssh` with your `~/.ssh/config` and ssh agent. It never asks for SSH passwords, and the server must already be in `known_hosts`.
+
+For SQLite on a server, queries run there with `sqlite3` (3.37 or newer). Nothing is copied or installed, and the database is opened read-only.
+
+## Build
+
+Requires Xcode 26 or later.
+
+```sh
+swift build
+swift test
+scripts/package.sh      # dist/DBClient.app, .dmg, .zip
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/architecture.md](docs/architecture.md).
+
+## License
+
+[MIT](LICENSE). Third-party components: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

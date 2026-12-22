@@ -10,7 +10,8 @@ cd "$ROOT"
 swift build -c release
 BIN="$(swift build -c release --show-bin-path)/DBClient"
 rm -rf "$APP_DIR"
-mkdir -p "$APP_DIR/Contents/MacOS"
+mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
+cp LICENSE THIRD_PARTY_NOTICES.md "$APP_DIR/Contents/Resources/"
 cp "$BIN" "$APP_DIR/Contents/MacOS/DBClient"
 
 cat > "$APP_DIR/Contents/Info.plist" <<PLIST
@@ -31,4 +32,12 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
 PLIST
 
 codesign --force --sign - "$APP_DIR"
+# The disk image and the archive for releases.
+STAGE="$(mktemp -d)"
+trap 'rm -rf "$STAGE"' EXIT
+cp -R "$APP_DIR" "$STAGE/"
+ln -s /Applications "$STAGE/Applications"
+hdiutil create -quiet -ov -volname DBClient -srcfolder "$STAGE" -format UDZO "$ROOT/dist/DBClient-$VERSION.dmg"
+ditto -c -k --keepParent "$APP_DIR" "$ROOT/dist/DBClient-$VERSION.zip"
+
 echo "Built: $APP_DIR"

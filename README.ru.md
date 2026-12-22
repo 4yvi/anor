@@ -1,0 +1,55 @@
+# DB Client
+
+[![CI](https://github.com/4yvi/db-client/actions/workflows/ci.yml/badge.svg)](https://github.com/4yvi/db-client/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+Бесплатный нативный клиент баз данных для macOS на SwiftUI с Liquid Glass. [English](README.md) | Русский
+
+> Ранняя разработка. Сейчас работают SQLite и PostgreSQL: данные можно смотреть и запрашивать, правки в таблице пока нет. Протокол и аутентификация PostgreSQL написаны самостоятельно и не проходили независимый аудит безопасности.
+
+![Обзор базы](docs/screenshots/database.png)
+
+## Возможности
+
+- **SQLite**: файл на Mac или файл на сервере, читаемый вживую по SSH.
+- **PostgreSQL**: напрямую или через SSH-туннель, SCRAM-SHA-256, TLS с проверкой сертификата.
+- Пошаговое добавление базы.
+- Обзор таблиц с числом строк и размером, схема связей по внешним ключам.
+- Консоль с подсветкой синтаксиса и краткой справкой.
+- Экспорт в CSV и JSON.
+- Подключения открываются только на чтение, пока запись не включена; боевые помечены красным.
+- Пароли хранятся в Keychain. Без аккаунтов и аналитики.
+
+В планах: правка ячеек, автодополнение, MySQL/MariaDB, ClickHouse, MongoDB, Redis.
+
+Снимки экранов сделаны на выдуманных данных (`--demo`), где видны и ещё не поддерживаемые СУБД.
+
+## Установка
+
+Нужны macOS 26 или новее и Apple silicon. Релизов пока нет: соберите из исходников.
+
+Приложение подписано ad-hoc (без платного Apple Developer ID). Если macOS блокирует скачанную сборку:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/DBClient.app
+```
+
+## Серверы по SSH
+
+Используется системный `ssh` с вашим `~/.ssh/config` и ssh-агентом. Пароли SSH не запрашиваются, сервер должен уже быть в `known_hosts`.
+
+Для SQLite на сервере запросы выполняет `sqlite3` (3.37 или новее) на самом сервере. Ничего не копируется и не устанавливается, база открывается только на чтение.
+
+## Сборка
+
+Нужен Xcode 26 или новее.
+
+```sh
+swift build
+swift test
+scripts/package.sh      # dist/DBClient.app, .dmg, .zip
+```
+
+## Лицензия
+
+[MIT](LICENSE). Сторонние компоненты: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

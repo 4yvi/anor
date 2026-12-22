@@ -1,0 +1,12 @@
+# Changelog
+
+All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](https://semver.org/).
+
+## [Unreleased]
+
+### Added
+- SQLite files: table overview, data grid, console, CSV and JSON export.
+- Relationship diagram built from foreign keys.
+- PostgreSQL with SCRAM-SHA-256 and TLS, directly or through an SSH tunnel. Passwords in the Keychain.
+- Step-by-step "Add database" screen.
+- SQLite on a server, read live over SSH.
