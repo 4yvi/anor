@@ -181,6 +181,7 @@ struct TableScreen: View {
                         } else if let failure {
                             ContentUnavailableView("Cannot read", systemImage: "exclamationmark.triangle",
                                                    description: Text(failure))
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
                         } else {
                             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
@@ -309,7 +310,8 @@ struct EditorScreen: View {
                     }
             }
             Card(title: "Result", detail: result.map(rowsText)) {
-                output
+                // The card aligns leading; placeholders must fill it to sit in the middle.
+                output.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
     }
