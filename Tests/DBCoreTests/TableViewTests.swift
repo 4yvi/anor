@@ -115,3 +115,25 @@ import Testing
         #expect(names(order) == ["c", "b10", "b2", "a"])
     }
 }
+
+@Suite struct TableSizeTests {
+    @Test func countsIndexesApartFromTheRows() async throws {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
+        let driver = try SQLiteDriver(path: path, create: true)
+        _ = try await driver.query("""
+            CREATE TABLE indexed(id INTEGER PRIMARY KEY, note TEXT);
+            CREATE INDEX indexed_note ON indexed(note);
+            CREATE TABLE plain(id INTEGER PRIMARY KEY);
+            WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 500)
+            INSERT INTO indexed SELECT i, 'some longer text ' || i FROM n;
+            """, limit: 1)
+        let tables = try await driver.tables()
+        let indexed = try #require(tables.first { $0.name == "indexed" })
+        let plain = try #require(tables.first { $0.name == "plain" })
+        let data = try #require(indexed.byteSize)
+        let indexes = try #require(indexed.indexByteSize)
+        #expect(data > 0 && indexes > 0)
+        #expect(indexed.totalByteSize == data + indexes)
+        #expect(plain.indexByteSize == 0)
+    }
+}

@@ -76,10 +76,7 @@ public actor SQLiteDriver: DatabaseDriver {
             ORDER BY name
             """, limit: .max).rows.compactMap(\.first).compactMap(\.self)
         // dbstat is optional in SQLite builds; without it sizes stay unknown.
-        let sizes = (try? run("SELECT name, sum(pgsize) FROM dbstat GROUP BY name", limit: .max))?.rows ?? []
-        let byName = Dictionary(sizes.compactMap { row in
-            row[0].flatMap { name in row[1].flatMap(Int.init).map { (name, $0) } }
-        }, uniquingKeysWith: +)
+        let sizes = Self.sizes((try? run(Self.sizesQuery, limit: .max))?.rows ?? [])
 
         return try names.map { name in
             try Task.checkCancellation()
@@ -96,8 +93,23 @@ public actor SQLiteDriver: DatabaseDriver {
             }
             let count = (try? run("SELECT count(*) FROM \(quoted)", limit: 1))?.rows.first?.first
             return TableInfo(name: name, rowCount: count.flatMap(\.self).flatMap(Int.init),
-                             byteSize: byName[name], columns: columns, foreignKeys: keys)
+                             byteSize: sizes[name]?.data, columns: columns, foreignKeys: keys,
+                             indexByteSize: sizes[name]?.indexes)
         }
+    }
+
+    /// Pages belong to tables and indexes separately; the schema says which table an index is for.
+    static let sizesQuery = """
+        SELECT m.tbl_name, sum(CASE WHEN m.type = 'index' THEN 0 ELSE s.bytes END),
+               sum(CASE WHEN m.type = 'index' THEN s.bytes ELSE 0 END)
+        FROM (SELECT name, sum(pgsize) AS bytes FROM dbstat GROUP BY name) s
+        JOIN sqlite_schema m ON m.name = s.name GROUP BY m.tbl_name
+        """
+
+    static func sizes(_ rows: [[String?]]) -> [String: (data: Int, indexes: Int)] {
+        Dictionary(rows.compactMap { row in
+            row[0].map { ($0, (data: row[1].flatMap(Int.init) ?? 0, indexes: row[2].flatMap(Int.init) ?? 0)) }
+        }, uniquingKeysWith: { first, _ in first })
     }
 
     private func primaryKey(of table: String, position: Int) -> String? {

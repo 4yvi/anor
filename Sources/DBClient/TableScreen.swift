@@ -124,7 +124,7 @@ struct TableScreen: View {
 
     private func subtitle(_ connection: ConnectionInfo, _ table: TableInfo) -> String {
         var parts = [connection.name, "\(countText(table)) \(connection.engine.rowsTitle.lowercased())"]
-        if let size = table.byteSize { parts.append(byteText(size)) }
+        if let size = table.totalByteSize { parts.append(byteText(size)) }
         return parts.joined(separator: " · ")
     }
 

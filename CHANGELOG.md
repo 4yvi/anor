@@ -27,3 +27,4 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - Grid lines in both directions; text is centred in its row, so the selection no longer looks shifted.
 - Opening the search in a table puts the cursor in its field.
 - The tables on the database overview sort by name, rows, columns or size.
+- Data and index sizes are shown apart, with their total; SQLite totals now include indexes.

@@ -41,7 +41,8 @@ public struct DemoDriver: DatabaseDriver {
                       columns: columns.enumerated().map { Column($1.0, $1.1, primaryKey: $0 == 0) },
                       foreignKeys: references.sorted { $0.key < $1.key }.map {
                           ForeignKey(column: $0.key, referencedTable: $0.value, referencedColumn: "id")
-                      })
+                      },
+                      indexByteSize: engine == .redis ? nil : kilobytes * 180)
         }
         switch engine {
         case .sqlite, .mysql:

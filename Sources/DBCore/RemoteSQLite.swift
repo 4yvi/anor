@@ -57,7 +57,7 @@ public actor RemoteSQLiteDriver: DatabaseDriver {
             columnsQuery("view"),
             "SELECT m.name, f.seq, f.\"table\", f.\"from\", f.\"to\" "
                 + "FROM sqlite_schema m, pragma_foreign_key_list(m.name) f WHERE m.type = 'table'",
-            "SELECT name, sum(pgsize) FROM dbstat GROUP BY name"
+            SQLiteDriver.sizesQuery
         ], stopOnError: false)
         guard schema.count == 5 else { throw DatabaseError(message: "Could not read the list of tables.") }
         let names = schema[0].rows.compactMap(\.first).compactMap(\.self)
@@ -66,9 +66,7 @@ public actor RemoteSQLiteDriver: DatabaseDriver {
 
         let columns = Dictionary(grouping: schema[1].rows + schema[2].rows) { $0[0] ?? "" }
         let keys = Dictionary(grouping: schema[3].rows) { $0[0] ?? "" }
-        let sizes = Dictionary(schema[4].rows.compactMap { row in
-            row[0].flatMap { name in row[1].flatMap(Int.init).map { (name, $0) } }
-        }, uniquingKeysWith: +)
+        let sizes = SQLiteDriver.sizes(schema[4].rows)
         func primaryKey(_ table: String, position: Int) -> String? {
             let info = columns.first { $0.key.caseInsensitiveCompare(table) == .orderedSame }?.value ?? []
             let primary = info.filter { $0[3] != "0" }
@@ -79,7 +77,7 @@ public actor RemoteSQLiteDriver: DatabaseDriver {
         return names.enumerated().map { index, name in
             let count = index < counts.count ? counts[index].rows.first?.first.flatMap(\.self).flatMap(Int.init) : nil
             return TableInfo(
-                name: name, rowCount: count, byteSize: sizes[name],
+                name: name, rowCount: count, byteSize: sizes[name]?.data,
                 columns: (columns[name] ?? []).map {
                     Column($0[1] ?? "", ($0[2] ?? "").lowercased(), primaryKey: $0[3] != "0")
                 },
@@ -88,7 +86,8 @@ public actor RemoteSQLiteDriver: DatabaseDriver {
                           let target = row[4] ?? primaryKey(parent, position: row[1].flatMap(Int.init) ?? 0)
                     else { return nil }
                     return ForeignKey(column: column, referencedTable: parent, referencedColumn: target)
-                })
+                },
+                indexByteSize: sizes[name]?.indexes)
         }
     }
 

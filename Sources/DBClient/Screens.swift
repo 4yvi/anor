@@ -85,7 +85,9 @@ struct DatabaseScreen: View {
     private func content(_ connection: ConnectionInfo) -> some View {
         let engine = connection.engine
         let tables = model.tables
-        let sizes = tables.compactMap(\.byteSize)
+        let sizes = tables.compactMap(\.totalByteSize)
+        let data = tables.compactMap(\.byteSize).reduce(0, +)
+        let indexes = tables.compactMap(\.indexByteSize).reduce(0, +)
         let isWaiting = tables.isEmpty && model.isLoading
         return VStack(spacing: 14) {
             ScreenHeader(title: connection.name,
@@ -112,7 +114,8 @@ struct DatabaseScreen: View {
                              value: isWaiting ? nil : (tables.contains(where: \.isEstimate) ? "~" : "")
                                  + tables.compactMap(\.rowCount).reduce(0, +).formatted(), symbol: "number")
                     StatCard(title: "Size", value: isWaiting ? nil : sizes.isEmpty ? "—" : byteText(sizes.reduce(0, +)),
-                             symbol: "internaldrive")
+                             symbol: "internaldrive",
+                             detail: sizes.isEmpty ? nil : "data \(byteText(data)) · indexes \(byteText(indexes))")
                 }
                 Card {
                     // The diagram always shows the whole schema: links would be lost with hidden tables.
@@ -158,7 +161,9 @@ struct DatabaseScreen: View {
                     sortHeader(engine.rowsTitle, .rows).frame(width: 110, alignment: .trailing)
                     sortHeader(engine == .redis || engine == .mongodb ? "Fields" : "Columns", .columns)
                         .frame(width: 90, alignment: .trailing)
-                    sortHeader("Size", .size).frame(width: 100, alignment: .trailing)
+                    sortHeader("Data", .data).frame(width: 90, alignment: .trailing)
+                    sortHeader("Indexes", .indexes).frame(width: 90, alignment: .trailing)
+                    sortHeader("Total", .size).frame(width: 90, alignment: .trailing)
                 }
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
@@ -180,6 +185,11 @@ struct DatabaseScreen: View {
                         }
                     }
                 }
+    }
+
+    private func sizeText(_ bytes: Int?) -> some View {
+        Text(bytes.map(byteText) ?? "—").foregroundStyle(.secondary).lineLimit(1)
+            .frame(width: 90, alignment: .trailing)
     }
 
     /// A column title that sorts the list; the arrow marks the column in use.
@@ -210,12 +220,14 @@ struct DatabaseScreen: View {
                 Spacer()
                 Capsule()
                     .fill(engine.tint.opacity(0.5))
-                    .frame(width: max(4, 160 * Double(table.rowCount ?? 0) / Double(largest)), height: 6)
-                    .frame(width: 160, alignment: .trailing)
+                    .frame(width: max(4, 120 * Double(table.rowCount ?? 0) / Double(largest)), height: 6)
+                    .frame(width: 120, alignment: .trailing)
                     .accessibilityHidden(true)
                 Text(countText(table)).frame(width: 110, alignment: .trailing)
                 Text(table.columns.count.formatted()).foregroundStyle(.secondary).frame(width: 90, alignment: .trailing)
-                Text(table.byteSize.map(byteText) ?? "—").foregroundStyle(.secondary).frame(width: 100, alignment: .trailing)
+                sizeText(table.byteSize)
+                sizeText(table.indexByteSize)
+                sizeText(table.totalByteSize)
             }
             .monospacedDigit()
             .padding(10)
@@ -416,6 +428,7 @@ struct StatCard: View {
     /// `nil` while loading.
     let value: String?
     let symbol: String
+    var detail: String?
 
     var body: some View {
         Card {
@@ -425,6 +438,7 @@ struct StatCard: View {
             } else {
                 SkeletonValue()
             }
+            Text(detail ?? " ").font(.caption).foregroundStyle(.secondary).lineLimit(1)
         }
     }
 }

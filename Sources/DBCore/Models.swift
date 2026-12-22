@@ -130,8 +130,13 @@ public struct TableInfo: Identifiable, Hashable, Sendable {
     public var name: String
     /// `nil` when the engine could not count, for example a broken virtual table.
     public var rowCount: Int?
-    /// `nil` when the engine does not report sizes.
+    /// The rows, without indexes. `nil` when the engine does not report sizes.
     public var byteSize: Int?
+    /// All indexes of the table together.
+    public var indexByteSize: Int?
+    public var totalByteSize: Int? {
+        byteSize == nil && indexByteSize == nil ? nil : (byteSize ?? 0) + (indexByteSize ?? 0)
+    }
     public var columns: [Column]
     public var foreignKeys: [ForeignKey]
     /// The row count comes from planner statistics, not from counting.
@@ -140,7 +145,8 @@ public struct TableInfo: Identifiable, Hashable, Sendable {
     public var sqlName: String?
 
     public init(name: String, rowCount: Int?, byteSize: Int?, columns: [Column], foreignKeys: [ForeignKey] = [],
-                isEstimate: Bool = false, sqlName: String? = nil) {
+                isEstimate: Bool = false, sqlName: String? = nil, indexByteSize: Int? = nil) {
+        self.indexByteSize = indexByteSize
         self.isEstimate = isEstimate
         self.sqlName = sqlName
         self.name = name

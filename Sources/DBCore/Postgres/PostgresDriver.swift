@@ -151,7 +151,8 @@ public actor PostgresDriver: DatabaseDriver {
     public func tables() async throws -> [TableInfo] {
         let list = try await query("""
             SELECT c.oid, n.nspname, c.relname, c.relkind, c.reltuples::bigint,
-                   CASE WHEN c.relkind IN ('r', 'm') THEN pg_total_relation_size(c.oid) END
+                   CASE WHEN c.relkind IN ('r', 'm') THEN pg_table_size(c.oid) END,
+                   CASE WHEN c.relkind IN ('r', 'm') THEN pg_indexes_size(c.oid) END
             FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
             WHERE \(Self.userTables) ORDER BY n.nspname, c.relname
             """, limit: 5000).rows
@@ -204,7 +205,7 @@ public actor PostgresDriver: DatabaseDriver {
                     else { return nil }
                     return ForeignKey(column: column, referencedTable: parent, referencedColumn: target)
                 },
-                isEstimate: isEstimate && count != nil, sqlName: sqlName))
+                isEstimate: isEstimate && count != nil, sqlName: sqlName, indexByteSize: row[6].flatMap(Int.init)))
         }
         return result
     }

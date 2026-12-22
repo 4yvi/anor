@@ -81,7 +81,7 @@ public struct GridSearch: Equatable, Sendable {
 
 /// The order of the tables on the database overview.
 public struct TableOrder: Hashable, Sendable {
-    public enum Key: Sendable { case name, rows, columns, size }
+    public enum Key: Sendable { case name, rows, columns, data, indexes, size }
 
     public var key: Key
     public var ascending: Bool
@@ -106,7 +106,9 @@ public struct TableOrder: Hashable, Sendable {
             case .name: return ascending ? byName : second.name.localizedStandardCompare(first.name) == .orderedAscending
             case .rows: values = (first.rowCount, second.rowCount)
             case .columns: values = (first.columns.count, second.columns.count)
-            case .size: values = (first.byteSize, second.byteSize)
+            case .data: values = (first.byteSize, second.byteSize)
+            case .indexes: values = (first.indexByteSize, second.indexByteSize)
+            case .size: values = (first.totalByteSize, second.totalByteSize)
             }
             return switch values {
             case let (a?, b?) where a != b: ascending ? a < b : a > b
