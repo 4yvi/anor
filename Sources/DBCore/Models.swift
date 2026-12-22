@@ -6,8 +6,9 @@ public enum Engine: String, CaseIterable, Sendable, Codable {
 
     /// A table or column name, quoted the way the engine reads it.
     public func quote(_ identifier: String) -> String {
-        let mark = self == .mysql ? "`" : "\""
-        return mark + identifier.replacingOccurrences(of: mark, with: mark + mark) + mark
+        let mark = self == .mysql || self == .clickhouse ? "`" : "\""
+        let name = self == .clickhouse ? identifier.replacingOccurrences(of: "\\", with: "\\\\") : identifier
+        return mark + name.replacingOccurrences(of: mark, with: mark + mark) + mark
     }
 }
 

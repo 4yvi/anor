@@ -29,3 +29,4 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - The tables on the database overview sort by name, rows, columns or size.
 - Data and index sizes are shown apart, with their total; SQLite totals now include indexes.
 - MySQL and MariaDB: browsing, editing, DDL, sizes and the console, directly or over SSH.
+- ClickHouse: browsing, DDL, sizes and the console over HTTP or HTTPS, directly or over SSH.

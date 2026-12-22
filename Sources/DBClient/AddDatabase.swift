@@ -49,6 +49,15 @@ struct AddDatabaseSheet: View {
         _step = State(initialValue: start)
     }
 
+    /// The usual port; ClickHouse has another one for HTTPS.
+    static func port(for engine: Engine, encrypted: Bool = false) -> Int {
+        switch engine {
+        case .mysql: 3306
+        case .clickhouse: encrypted ? 8443 : 8123
+        default: 5432
+        }
+    }
+
     private var steps: [Step] { draft.overSSH == true ? [.type, .place, .ssh, .details] : [.type, .place, .details] }
     private var isSQLite: Bool { draft.engine == .sqlite }
 
@@ -98,10 +107,10 @@ struct AddDatabaseSheet: View {
     private var typeStep: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 12) {
             ForEach(Engine.allCases, id: \.self) { engine in
-                let isReady = engine == .sqlite || engine == .postgres || engine == .mysql
+                let isReady = [.sqlite, .postgres, .mysql, .clickhouse].contains(engine)
                 choice(isSelected: draft.engine == engine) {
                     draft.engine = engine
-                    draft.server.port = engine == .mysql ? 3306 : 5432
+                    draft.server.port = Self.port(for: engine)
                     draft.overSSH = nil
                     draft.path = ""
                     step = .place
@@ -136,6 +145,7 @@ struct AddDatabaseSheet: View {
             draft.server.sshHost = ""
             // The tunnel already encrypts the way to the server.
             draft.server.tls = overSSH ? .off : .verified
+            if let engine = draft.engine { draft.server.port = Self.port(for: engine, encrypted: !overSSH) }
             step = overSSH ? .ssh : .details
         } label: {
             HStack(spacing: 14) {
@@ -216,11 +226,19 @@ struct AddDatabaseSheet: View {
                     TextField("Host", text: $draft.server.host)
                     TextField("Port", value: $draft.server.port, format: .number.grouping(.never))
                     TextField("Database", text: $draft.server.database,
-                              prompt: Text(draft.engine == .mysql ? "required" : "same as user"))
+                              prompt: Text(draft.engine == .mysql ? "required"
+                                  : draft.engine == .clickhouse ? "default" : "same as user"))
                     TextField("User", text: $draft.server.user)
                     SecureField("Password", text: $draft.password, prompt: Text("stored in Keychain"))
                     Picker("Encryption", selection: $draft.server.tls) {
                         ForEach(TLSMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    .onChange(of: draft.server.tls) { old, new in
+                        // Follow the usual port unless another one was typed.
+                        if let engine = draft.engine,
+                           draft.server.port == Self.port(for: engine, encrypted: old != .off) {
+                            draft.server.port = Self.port(for: engine, encrypted: new != .off)
+                        }
                     }
                 } footer: {
                     if draft.overSSH == true {

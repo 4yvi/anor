@@ -74,7 +74,7 @@ final class AppModel {
         if arguments.contains("--demo") {
             connections = DemoDriver.connections
         } else if let target = value(after: "--open") {
-            if target.hasPrefix("postgres://") || target.hasPrefix("mysql://") {
+            if ["postgres://", "mysql://", "clickhouse://"].contains(where: target.hasPrefix) {
                 addTemporaryServer(target)
             } else {
                 add(URL(fileURLWithPath: target))
@@ -95,7 +95,7 @@ final class AppModel {
             var wizard = ConnectionDraft()
             let rest = arguments.dropFirst(index + 1)
             wizard.engine = rest.first.flatMap { name in Engine.allCases.first { $0.rawValue.lowercased() == name } }
-            if wizard.engine == .mysql { wizard.server.port = 3306 }
+            if let engine = wizard.engine { wizard.server.port = AddDatabaseSheet.port(for: engine) }
             if let place = rest.dropFirst().first { wizard.overSSH = place == "ssh" }
             draft = wizard
         }
@@ -114,19 +114,22 @@ final class AppModel {
         }
     }
 
-    /// `--open postgres://user@host:port/database`, or `mysql://`; the password comes from `PGPASSWORD` or
-    /// `MYSQL_PWD`. Nothing is stored.
+    /// `--open postgres://user@host:port/database`, or `mysql://`, `clickhouse://`; the password comes from
+    /// `PGPASSWORD`, `MYSQL_PWD` or `CLICKHOUSE_PASSWORD`. Nothing is stored.
     private func addTemporaryServer(_ address: String) {
         guard let url = URLComponents(string: address), let host = url.host, let user = url.user else { return }
-        let engine: Engine = url.scheme == "mysql" ? .mysql : .postgres
-        let server = ServerSettings(host: host, port: url.port ?? (engine == .mysql ? 3306 : 5432),
-                                    database: String(url.path.dropFirst()), user: user, tls: .off)
+        let engine: Engine = url.scheme == "mysql" ? .mysql : url.scheme == "clickhouse" ? .clickhouse : .postgres
+        let port = url.port ?? (engine == .mysql ? 3306 : engine == .clickhouse ? 8123 : 5432)
+        let server = ServerSettings(host: host, port: port, database: String(url.path.dropFirst()), user: user,
+                                    tls: .off)
         let info = ConnectionInfo(name: server.database, engine: engine,
                                   location: "\(host):\(server.port)/\(server.database)", server: server)
         let environment = ProcessInfo.processInfo.environment
-        let driver: any DatabaseDriver = engine == .mysql
-            ? MySQLDriver(settings: server, password: environment["MYSQL_PWD"] ?? "")
-            : PostgresDriver(settings: server, password: environment["PGPASSWORD"] ?? "")
+        let driver: any DatabaseDriver = switch engine {
+        case .mysql: MySQLDriver(settings: server, password: environment["MYSQL_PWD"] ?? "")
+        case .clickhouse: ClickHouseDriver(settings: server, password: environment["CLICKHOUSE_PASSWORD"] ?? "")
+        default: PostgresDriver(settings: server, password: environment["PGPASSWORD"] ?? "")
+        }
         drivers[info.id] = Task { driver }
         online.insert(info.id)
         connections.append(info)
@@ -211,7 +214,7 @@ final class AppModel {
         server.host = server.host.trimmingCharacters(in: .whitespaces)
         server.user = server.user.trimmingCharacters(in: .whitespaces)
         server.sshHost = form.overSSH == true ? server.sshHost.trimmingCharacters(in: .whitespaces) : ""
-        if server.database.isEmpty { server.database = server.user }
+        if server.database.isEmpty { server.database = form.engine == .clickhouse ? "default" : server.user }
         var ssh = form.ssh
         ssh.user = ssh.user.trimmingCharacters(in: .whitespaces)
         server.ssh = form.overSSH == true ? ssh : nil
@@ -241,6 +244,10 @@ final class AppModel {
                 let mysql = MySQLDriver(settings: server, password: form.password, login: login)
                 try await mysql.connect()
                 driver = mysql
+            } else if engine == .clickhouse {
+                let clickhouse = ClickHouseDriver(settings: server, password: form.password, login: login)
+                try await clickhouse.connect()
+                driver = clickhouse
             } else {
                 let postgres = PostgresDriver(settings: server, password: form.password, login: login)
                 try await postgres.connect()
@@ -319,6 +326,14 @@ final class AppModel {
             }
             if target.engine == .mysql, let server = target.server {
                 let driver = MySQLDriver(
+                    settings: server, password: Keychain.password(for: target.id), writable: allowWrites,
+                    login: SSHLogin(options: server.ssh,
+                                    secret: Keychain.password(for: target.id, suffix: Keychain.sshSuffix)))
+                try await driver.connect()
+                return driver
+            }
+            if target.engine == .clickhouse, let server = target.server {
+                let driver = ClickHouseDriver(
                     settings: server, password: Keychain.password(for: target.id), writable: allowWrites,
                     login: SSHLogin(options: server.ssh,
                                     secret: Keychain.password(for: target.id, suffix: Keychain.sshSuffix)))

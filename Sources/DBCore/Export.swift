@@ -27,7 +27,7 @@ public enum Export {
                     return "NULL"
                 }
                 let quoted = "'" + value.replacingOccurrences(of: "'", with: "''") + "'"
-                if engine == .mysql { return quoted.replacingOccurrences(of: "\\", with: "\\\\") }
+                if engine == .mysql || engine == .clickhouse { return quoted.replacingOccurrences(of: "\\", with: "\\\\") }
                 return engine == .postgres && value.contains("\\")
                     ? "E" + quoted.replacingOccurrences(of: "\\", with: "\\\\") : quoted
             }

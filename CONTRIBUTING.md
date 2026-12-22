@@ -11,6 +11,7 @@ swift build
 swift test
 scripts/test-postgres.sh   # also tests PostgreSQL and SSH; needs initdb, pg_ctl and openssl in PATH
 scripts/test-mysql.sh      # MariaDB and MySQL, in Docker
+scripts/test-clickhouse.sh # ClickHouse over HTTP and HTTPS, in Docker
 ```
 
 The script starts a throwaway PostgreSQL and an unprivileged `sshd` in a temporary directory.
