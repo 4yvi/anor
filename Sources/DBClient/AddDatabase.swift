@@ -98,15 +98,16 @@ struct AddDatabaseSheet: View {
     private var typeStep: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 12) {
             ForEach(Engine.allCases, id: \.self) { engine in
-                let isReady = engine == .sqlite || engine == .postgres
+                let isReady = engine == .sqlite || engine == .postgres || engine == .mysql
                 choice(isSelected: draft.engine == engine) {
                     draft.engine = engine
+                    draft.server.port = engine == .mysql ? 3306 : 5432
                     draft.overSSH = nil
                     draft.path = ""
                     step = .place
                 } label: {
                     EngineBadge(engine: engine, size: 40)
-                    Text(engine.rawValue).font(.headline)
+                    Text(engine == .mysql ? "MySQL / MariaDB" : engine.rawValue).font(.headline)
                     Text(isReady ? " " : "Coming soon").font(.caption).foregroundStyle(.secondary)
                 }
                 .disabled(!isReady)
@@ -214,7 +215,8 @@ struct AddDatabaseSheet: View {
                 Section {
                     TextField("Host", text: $draft.server.host)
                     TextField("Port", value: $draft.server.port, format: .number.grouping(.never))
-                    TextField("Database", text: $draft.server.database, prompt: Text("same as user"))
+                    TextField("Database", text: $draft.server.database,
+                              prompt: Text(draft.engine == .mysql ? "required" : "same as user"))
                     TextField("User", text: $draft.server.user)
                     SecureField("Password", text: $draft.password, prompt: Text("stored in Keychain"))
                     Picker("Encryption", selection: $draft.server.tls) {
@@ -258,6 +260,7 @@ struct AddDatabaseSheet: View {
         case .details:
             isSQLite ? !draft.path.isEmpty
                 : !draft.server.host.isEmpty && !draft.server.user.isEmpty && (1...65_535).contains(draft.server.port)
+                    && (draft.engine != .mysql || !draft.server.database.trimmingCharacters(in: .whitespaces).isEmpty)
         }
     }
 

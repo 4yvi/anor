@@ -10,6 +10,7 @@ Requires macOS 26+ and Xcode 26+.
 swift build
 swift test
 scripts/test-postgres.sh   # also tests PostgreSQL and SSH; needs initdb, pg_ctl and openssl in PATH
+scripts/test-mysql.sh      # MariaDB and MySQL, in Docker
 ```
 
 The script starts a throwaway PostgreSQL and an unprivileged `sshd` in a temporary directory.

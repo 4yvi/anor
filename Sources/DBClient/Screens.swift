@@ -278,7 +278,7 @@ struct ConsoleView: View {
         // PostgreSQL folds unquoted names to lower case.
         let plain = name.allSatisfy { ($0.isLetter && (engine != .postgres || $0.isLowercase)) || $0.isNumber || $0 == "_" }
         if ConsoleLanguage(engine) != .sql || plain { return name }
-        return model.tables.first { $0.name == name }?.sqlName ?? SQLiteDriver.quote(name)
+        return model.tables.first { $0.name == name }?.sqlName ?? engine.quote(name)
     }
 
     private func content(_ connection: ConnectionInfo) -> some View {

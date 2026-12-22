@@ -74,7 +74,7 @@ final class AppModel {
         if arguments.contains("--demo") {
             connections = DemoDriver.connections
         } else if let target = value(after: "--open") {
-            if target.hasPrefix("postgres://") {
+            if target.hasPrefix("postgres://") || target.hasPrefix("mysql://") {
                 addTemporaryServer(target)
             } else {
                 add(URL(fileURLWithPath: target))
@@ -95,6 +95,7 @@ final class AppModel {
             var wizard = ConnectionDraft()
             let rest = arguments.dropFirst(index + 1)
             wizard.engine = rest.first.flatMap { name in Engine.allCases.first { $0.rawValue.lowercased() == name } }
+            if wizard.engine == .mysql { wizard.server.port = 3306 }
             if let place = rest.dropFirst().first { wizard.overSSH = place == "ssh" }
             draft = wizard
         }
@@ -113,15 +114,19 @@ final class AppModel {
         }
     }
 
-    /// `--open postgres://user@host:port/database`, password from `PGPASSWORD`. Nothing is stored.
+    /// `--open postgres://user@host:port/database`, or `mysql://`; the password comes from `PGPASSWORD` or
+    /// `MYSQL_PWD`. Nothing is stored.
     private func addTemporaryServer(_ address: String) {
         guard let url = URLComponents(string: address), let host = url.host, let user = url.user else { return }
-        let server = ServerSettings(host: host, port: url.port ?? 5432, database: String(url.path.dropFirst()),
-                                    user: user, tls: .off)
-        let info = ConnectionInfo(name: server.database, engine: .postgres,
+        let engine: Engine = url.scheme == "mysql" ? .mysql : .postgres
+        let server = ServerSettings(host: host, port: url.port ?? (engine == .mysql ? 3306 : 5432),
+                                    database: String(url.path.dropFirst()), user: user, tls: .off)
+        let info = ConnectionInfo(name: server.database, engine: engine,
                                   location: "\(host):\(server.port)/\(server.database)", server: server)
-        let driver = PostgresDriver(settings: server,
-                                    password: ProcessInfo.processInfo.environment["PGPASSWORD"] ?? "")
+        let environment = ProcessInfo.processInfo.environment
+        let driver: any DatabaseDriver = engine == .mysql
+            ? MySQLDriver(settings: server, password: environment["MYSQL_PWD"] ?? "")
+            : PostgresDriver(settings: server, password: environment["PGPASSWORD"] ?? "")
         drivers[info.id] = Task { driver }
         online.insert(info.id)
         connections.append(info)
@@ -231,10 +236,17 @@ final class AppModel {
             info = ConnectionInfo(id: id, name: form.name.isEmpty ? fileName : form.name, engine: .sqlite,
                                   location: form.path, isProduction: form.isProduction)
         } else {
-            let postgres = PostgresDriver(settings: server, password: form.password, login: login)
-            try await postgres.connect()
-            driver = postgres
-            info = ConnectionInfo(id: id, name: form.name.isEmpty ? server.database : form.name, engine: .postgres,
+            let engine = form.engine ?? .postgres
+            if engine == .mysql {
+                let mysql = MySQLDriver(settings: server, password: form.password, login: login)
+                try await mysql.connect()
+                driver = mysql
+            } else {
+                let postgres = PostgresDriver(settings: server, password: form.password, login: login)
+                try await postgres.connect()
+                driver = postgres
+            }
+            info = ConnectionInfo(id: id, name: form.name.isEmpty ? server.database : form.name, engine: engine,
                                   location: "\(server.host):\(server.port)/\(server.database)",
                                   isProduction: form.isProduction, server: server)
         }
@@ -299,6 +311,14 @@ final class AppModel {
             if target.engine == .sqlite { return try SQLiteDriver(path: target.location, writable: allowWrites) }
             if target.engine == .postgres, let server = target.server {
                 let driver = PostgresDriver(
+                    settings: server, password: Keychain.password(for: target.id), writable: allowWrites,
+                    login: SSHLogin(options: server.ssh,
+                                    secret: Keychain.password(for: target.id, suffix: Keychain.sshSuffix)))
+                try await driver.connect()
+                return driver
+            }
+            if target.engine == .mysql, let server = target.server {
+                let driver = MySQLDriver(
                     settings: server, password: Keychain.password(for: target.id), writable: allowWrites,
                     login: SSHLogin(options: server.ssh,
                                     secret: Keychain.password(for: target.id, suffix: Keychain.sshSuffix)))

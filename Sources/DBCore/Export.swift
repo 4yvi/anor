@@ -16,8 +16,8 @@ public enum Export {
 
     /// One `INSERT` per row. Binary values cannot be written as text and become NULL, with a note.
     public static func sqlInserts(_ result: ResultSet, table: TableInfo, engine: Engine) -> String {
-        let name = table.sqlName ?? SQLiteDriver.quote(table.name)
-        let columns = result.columns.map { SQLiteDriver.quote($0.name) }.joined(separator: ", ")
+        let name = table.sqlName ?? engine.quote(table.name)
+        let columns = result.columns.map { engine.quote($0.name) }.joined(separator: ", ")
         var hasBinary = false
         let lines = result.rows.map { row in
             let values = row.map { value -> String in
@@ -27,6 +27,7 @@ public enum Export {
                     return "NULL"
                 }
                 let quoted = "'" + value.replacingOccurrences(of: "'", with: "''") + "'"
+                if engine == .mysql { return quoted.replacingOccurrences(of: "\\", with: "\\\\") }
                 return engine == .postgres && value.contains("\\")
                     ? "E" + quoted.replacingOccurrences(of: "\\", with: "\\\\") : quoted
             }

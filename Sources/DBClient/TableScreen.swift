@@ -62,7 +62,7 @@ struct TableScreen: View {
                     ExportMenu(result: result, name: table.name,
                                table: ConsoleLanguage(connection.engine) == .sql ? (table, connection.engine) : nil)
                 }
-                if connection.engine == .sqlite || connection.engine == .postgres {
+                if [.sqlite, .postgres, .mysql].contains(connection.engine) {
                     WritesButton(connection: connection)
                 }
                 Button("Columns", systemImage: "sidebar.trailing") { withAnimation { showInspector.toggle() } }

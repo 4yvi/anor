@@ -3,6 +3,12 @@ import Foundation
 public enum Engine: String, CaseIterable, Sendable, Codable {
     case sqlite = "SQLite", postgres = "PostgreSQL", mysql = "MySQL"
     case clickhouse = "ClickHouse", mongodb = "MongoDB", redis = "Redis"
+
+    /// A table or column name, quoted the way the engine reads it.
+    public func quote(_ identifier: String) -> String {
+        let mark = self == .mysql ? "`" : "\""
+        return mark + identifier.replacingOccurrences(of: mark, with: mark + mark) + mark
+    }
 }
 
 public enum TLSMode: String, CaseIterable, Sendable, Codable {

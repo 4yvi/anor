@@ -38,10 +38,10 @@ public struct Page: Hashable, Sendable {
 
     /// The SQL that follows `SELECT * FROM name`, asking for one row more than shown to tell whether more exist.
     /// The primary key breaks ties, so that pages do not overlap.
-    func clause(keys: [String]) -> String {
+    func clause(keys: [String], engine: Engine = .sqlite) -> String {
         var order: [String] = []
-        if let sort { order.append(SQLiteDriver.quote(sort.column) + (sort.ascending ? "" : " DESC")) }
-        order += keys.filter { $0 != sort?.column }.map(SQLiteDriver.quote)
+        if let sort { order.append(engine.quote(sort.column) + (sort.ascending ? "" : " DESC")) }
+        order += keys.filter { $0 != sort?.column }.map(engine.quote)
         let ordered = order.isEmpty ? "" : " ORDER BY " + order.joined(separator: ", ")
         let fetch = limit < Int.max ? limit + 1 : limit
         return ordered + " LIMIT \(fetch)" + (offset > 0 ? " OFFSET \(offset)" : "")

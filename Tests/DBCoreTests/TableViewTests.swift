@@ -137,3 +137,20 @@ import Testing
         #expect(plain.indexByteSize == 0)
     }
 }
+
+@Suite struct MySQLStatementTests {
+    @Test func quotesAndEscapesTheWayMySQLReads() throws {
+        let table = TableInfo(name: "or`der", rowCount: 1, byteSize: nil,
+                              columns: [Column("id", "int", primaryKey: true), Column("note", "text")])
+        let data = ResultSet(columns: table.columns, rows: [["1", "x"]])
+        var changes = TableChanges(loaded: 1)
+        changes.edits[CellRef(row: 0, column: 1)] = .some("a\\b'c")
+        changes.addRow()
+        #expect(try TableEdit.statements(table: table, result: data, changes: changes, engine: .mysql) == [
+            "UPDATE `or``der` SET `note` = 'a\\\\b''c' WHERE `id` = '1';",
+            "INSERT INTO `or``der` () VALUES ();"
+        ])
+        #expect(Page(sort: .init(column: "note", ascending: false)).clause(keys: ["id"], engine: .mysql)
+            == " ORDER BY `note` DESC, `id` LIMIT 201")
+    }
+}

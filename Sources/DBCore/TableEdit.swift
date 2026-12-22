@@ -112,7 +112,7 @@ public enum TableEdit {
         if let obstacle = obstacle(table: table, result: result) { throw DatabaseError(message: obstacle) }
         let types = Dictionary(table.columns.map { ($0.name, $0.type.lowercased()) }, uniquingKeysWith: { a, _ in a })
         let keys = table.columns.filter(\.isPrimaryKey).map(\.name)
-        let name = table.sqlName ?? SQLiteDriver.quote(table.name)
+        let name = table.sqlName ?? engine.quote(table.name)
 
         func literal(_ value: String?, column: String) throws -> String {
             guard let value else { return "NULL" }
@@ -124,6 +124,8 @@ public enum TableEdit {
                 let isNumber = value.range(of: #"^-?\d+(\.\d+)?$"#, options: .regularExpression) != nil
                 return (type.isEmpty || type.contains("blob")) && isNumber ? value : quoted
             }
+            // MySQL reads a backslash as an escape in any string.
+            if engine == .mysql { return quoted.replacingOccurrences(of: "\\", with: "\\\\") }
             // `E''` means the same whatever `standard_conforming_strings` says.
             return value.contains("\\") ? "E" + quoted.replacingOccurrences(of: "\\", with: "\\\\") : quoted
         }
@@ -132,7 +134,7 @@ public enum TableEdit {
             try keys.map { key in
                 let index = result.columns.firstIndex { $0.name == key }!
                 let value = result.rows[row][index]
-                return SQLiteDriver.quote(key) + (value == nil ? " IS NULL" : " = \(try literal(value, column: key))")
+                return engine.quote(key) + (value == nil ? " IS NULL" : " = \(try literal(value, column: key))")
             }.joined(separator: " AND ")
         }
 
@@ -144,15 +146,15 @@ public enum TableEdit {
             .sorted { $0.key < $1.key }.map { row, cells in
                 let set = try cells.map { cell in
                     let column = result.columns[cell.column].name
-                    return "\(SQLiteDriver.quote(column)) = \(try literal(changes.edits[cell] ?? nil, column: column))"
+                    return "\(engine.quote(column)) = \(try literal(changes.edits[cell] ?? nil, column: column))"
                 }
                 return "UPDATE \(name) SET \(set.joined(separator: ", ")) WHERE \(try condition(row: row));"
             }
         // Columns left alone are not named, so that defaults and generated keys apply.
         let inserts = try (changes.loaded..<changes.rowCount).map { row in
             let cells = byRow[row] ?? []
-            if cells.isEmpty { return "INSERT INTO \(name) DEFAULT VALUES;" }
-            let columns = cells.map { SQLiteDriver.quote(result.columns[$0.column].name) }
+            if cells.isEmpty { return "INSERT INTO \(name) \(engine == .mysql ? "() VALUES ()" : "DEFAULT VALUES");" }
+            let columns = cells.map { engine.quote(result.columns[$0.column].name) }
             let values = try cells.map {
                 try literal(changes.edits[$0] ?? nil, column: result.columns[$0.column].name)
             }
