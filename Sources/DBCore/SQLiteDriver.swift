@@ -106,9 +106,10 @@ public actor SQLiteDriver: DatabaseDriver {
         return position < keys.count ? keys[position][1] : nil
     }
 
-    public func rows(of table: TableInfo, limit: Int) async throws -> ResultSet {
-        var result = try await query("SELECT * FROM \(Self.quote(table.name))", limit: limit)
-        let keys = Set(table.columns.filter(\.isPrimaryKey).map(\.name))
+    public func rows(of table: TableInfo, page: Page) async throws -> ResultSet {
+        let keys = table.columns.filter(\.isPrimaryKey).map(\.name)
+        var result = try await query("SELECT * FROM \(Self.quote(table.name))" + page.clause(keys: keys),
+                                     limit: page.limit)
         for index in result.columns.indices {
             result.columns[index].isPrimaryKey = keys.contains(result.columns[index].name)
         }

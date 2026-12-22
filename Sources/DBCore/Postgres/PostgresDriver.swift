@@ -96,12 +96,10 @@ public actor PostgresDriver: DatabaseDriver {
         await worker.close()
     }
 
-    public func rows(of table: TableInfo, limit: Int) async throws -> ResultSet {
+    public func rows(of table: TableInfo, page: Page) async throws -> ResultSet {
         let name = table.sqlName ?? SQLiteDriver.quote(table.name)
-        // One row more than shown tells whether the table was cut.
-        let fetch = limit < Int.max ? limit + 1 : limit
-        var result = try await query("SELECT * FROM \(name) LIMIT \(fetch)", limit: limit)
-        let keys = Set(table.columns.filter(\.isPrimaryKey).map(\.name))
+        let keys = table.columns.filter(\.isPrimaryKey).map(\.name)
+        var result = try await query("SELECT * FROM \(name)" + page.clause(keys: keys), limit: page.limit)
         for index in result.columns.indices {
             result.columns[index].isPrimaryKey = keys.contains(result.columns[index].name)
         }

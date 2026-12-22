@@ -31,9 +31,10 @@ public actor RemoteSQLiteDriver: DatabaseDriver {
         return result
     }
 
-    public func rows(of table: TableInfo, limit: Int) async throws -> ResultSet {
-        let fetch = limit < Int.max ? limit + 1 : limit
-        var result = try await query("SELECT * FROM \(SQLiteDriver.quote(table.name)) LIMIT \(fetch)", limit: limit)
+    public func rows(of table: TableInfo, page: Page) async throws -> ResultSet {
+        let keys = table.columns.filter(\.isPrimaryKey).map(\.name)
+        var result = try await query("SELECT * FROM \(SQLiteDriver.quote(table.name))" + page.clause(keys: keys),
+                                     limit: page.limit)
         // `sqlite3` prints no header for an empty result, and never prints types.
         result.columns = table.columns
         return result

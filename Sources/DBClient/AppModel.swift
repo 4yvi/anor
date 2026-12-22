@@ -28,6 +28,8 @@ final class AppModel {
     /// Table lists and rows already read, so that switching between databases does not read them again.
     private var snapshots: [UUID: (tables: [TableInfo], date: Date)] = [:]
     var rows = RowCache()
+    /// The page and order each table is shown with.
+    var pages: [String: Page] = [:]
     /// Running reads, one per connection: switching away does not throw their work out.
     private var loads: [UUID: Task<Void, Never>] = [:]
     private(set) var writable: Set<UUID> = []

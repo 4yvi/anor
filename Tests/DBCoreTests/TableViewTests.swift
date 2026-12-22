@@ -1,0 +1,53 @@
+import Foundation
+import Testing
+@testable import DBCore
+
+@Suite struct TableViewTests {
+    private let rows: [[String?]] = [["1", "JOHNNY", "Lollobrigida"], ["2", "Matthew", "Johansson"], ["3", nil, "John"]]
+
+    private func search(_ text: String, _ change: (inout GridSearch) -> Void = { _ in }) -> [Int] {
+        var search = GridSearch()
+        search.text = text
+        change(&search)
+        return search.matches(in: rows).map { $0.row * 10 + $0.column }
+    }
+
+    @Test func findsTextInAnyColumn() {
+        #expect(search("joh") == [1, 12, 22])
+        #expect(search("Joh") { $0.matchesCase = true } == [12, 22])
+        #expect(search("john") { $0.wholeWord = true } == [22])
+        #expect(search("^j.*y$") { $0.isRegex = true } == [1])
+        #expect(search("(") { $0.isRegex = true } == [])
+        #expect(search("(") == [])
+        #expect(search("") == [])
+    }
+
+    @Test func headerClicksCycleThroughTheOrders() {
+        var page = Page(offset: 400)
+        page.toggleSort("a")
+        #expect(page.sort == Page.Sort(column: "a", ascending: true) && page.offset == 0)
+        page.toggleSort("a")
+        #expect(page.sort?.ascending == false)
+        page.toggleSort("a")
+        #expect(page.sort == nil)
+    }
+
+    @Test func readsPagesInOrder() async throws {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
+        let driver = try SQLiteDriver(path: path, create: true)
+        _ = try await driver.query("""
+            CREATE TABLE t(id INTEGER PRIMARY KEY, name TEXT);
+            INSERT INTO t VALUES (1, 'b'), (2, 'a'), (3, 'b'), (4, 'a'), (5, 'c');
+            """, limit: 1)
+        let table = try #require(try await driver.tables().first)
+        func ids(_ page: Page) async throws -> ([String], Bool) {
+            let result = try await driver.rows(of: table, page: page)
+            return (result.rows.map { $0[0] ?? "" }, result.isTruncated)
+        }
+        #expect(try await ids(Page(limit: 2)) == (["1", "2"], true))
+        #expect(try await ids(Page(offset: 4, limit: 2)) == (["5"], false))
+        let byName = Page.Sort(column: "name", ascending: true)
+        #expect(try await ids(Page(limit: 3, sort: byName)).0 == ["2", "4", "1"])
+        #expect(try await ids(Page(offset: 3, limit: 3, sort: byName)).0 == ["3", "5"])
+    }
+}

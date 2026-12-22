@@ -7,6 +7,26 @@ struct ResultGrid: NSViewRepresentable {
     let result: ResultSet
     /// Not `nil` when cells can be edited; holds the values not yet saved.
     var edits: Binding<CellEdits>?
+    /// The rows to show, as indices into the result; `nil` shows all.
+    var rows: [Int]?
+    /// Cells found by a search, and the one the arrows stand on.
+    var matches: Set<CellRef> = []
+    var current: CellRef?
+    /// Rows before this page, for the numbering.
+    var offset = 0
+    var sort: Page.Sort?
+    /// Not `nil` when a click on a header sorts.
+    var onSort: ((String) -> Void)?
+
+    fileprivate struct Display: Equatable {
+        var rows: [Int]?
+        var matches: Set<CellRef>
+        var current: CellRef?
+        var offset: Int
+        var sort: Page.Sort?
+    }
+
+    fileprivate var display: Display { Display(rows: rows, matches: matches, current: current, offset: offset, sort: sort) }
 
     func makeCoordinator() -> Coordinator { Coordinator(result) }
 
@@ -18,6 +38,9 @@ struct ResultGrid: NSViewRepresentable {
         table.allowsMultipleSelection = true
         table.columnAutoresizingStyle = .noColumnAutoresizing
         table.rowHeight = 24
+        table.gridStyleMask = .solidVerticalGridLineMask
+        table.gridColor = .white.withAlphaComponent(0.07)
+        table.allowsColumnReordering = false
         table.dataSource = context.coordinator
         table.delegate = context.coordinator
         table.target = context.coordinator
@@ -33,6 +56,8 @@ struct ResultGrid: NSViewRepresentable {
         scroll.hasHorizontalScroller = true
         scroll.drawsBackground = false
         context.coordinator.edits = edits
+        context.coordinator.display = display
+        context.coordinator.onSort = onSort
         rebuildColumns(table)
         return scroll
     }
@@ -44,25 +69,68 @@ struct ResultGrid: NSViewRepresentable {
         let redraw = changed || coordinator.shown != (edits?.wrappedValue ?? [:])
             || (coordinator.edits == nil) != (edits == nil)
         coordinator.edits = edits
+        coordinator.onSort = onSort
+        let previous = coordinator.display
+        coordinator.display = display
         if changed {
             coordinator.result = result
             rebuildColumns(table)
         }
-        if redraw {
+        if redraw || previous != display {
             coordinator.shown = edits?.wrappedValue ?? [:]
             table.reloadData()
+        }
+        if changed || previous.sort != sort { markSort(table) }
+        if let current, previous.current != current, let row = coordinator.visibleRow(of: current.row) {
+            table.scrollRowToVisible(row)
+            table.scrollColumnToVisible(current.column + 1)
         }
     }
 
     private func rebuildColumns(_ table: NSTableView) {
         table.tableColumns.forEach(table.removeTableColumn)
+        let numbers = NSTableColumn(identifier: .init("#"))
+        numbers.title = ""
+        numbers.width = 46
+        table.addTableColumn(numbers)
         for (index, column) in result.columns.enumerated() {
             let item = NSTableColumn(identifier: .init(String(index)))
-            item.title = column.isPrimaryKey ? "\(column.name) · PK" : column.name
+            item.title = column.name
+            if column.isPrimaryKey { item.headerCell.attributedStringValue = keyTitle(column.name) }
             item.headerToolTip = column.type
             let isText = column.type.contains("text") || column.type.contains("char") || column.type.isEmpty
-            item.width = isText ? 180 : 110
+            item.width = isText ? 180 : 130
             table.addTableColumn(item)
+        }
+        markSort(table)
+    }
+
+    private func keyTitle(_ name: String) -> NSAttributedString {
+        let font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        let title = NSMutableAttributedString()
+        if let key = NSImage(systemSymbolName: "key.fill", accessibilityDescription: "Primary key")?
+            .withSymbolConfiguration(.init(pointSize: 9, weight: .semibold)
+                .applying(.init(paletteColors: [.systemYellow]))) {
+            let icon = NSTextAttachment()
+            icon.image = key
+            title.append(NSAttributedString(attachment: icon))
+            title.append(NSAttributedString(string: " "))
+        }
+        title.append(NSAttributedString(string: name))
+        title.addAttributes([.font: font, .foregroundColor: NSColor.headerTextColor],
+                            range: NSRange(location: 0, length: title.length))
+        return title
+    }
+
+    private func markSort(_ table: NSTableView) {
+        for item in table.tableColumns {
+            let name = Int(item.identifier.rawValue).flatMap {
+                result.columns.indices.contains($0) ? result.columns[$0].name : nil
+            }
+            let image = sort != nil && sort?.column == name
+                ? NSImage(named: sort?.ascending == true ? "NSAscendingSortIndicator" : "NSDescendingSortIndicator")
+                : nil
+            table.setIndicatorImage(image, in: item)
         }
     }
 
@@ -74,10 +142,28 @@ struct ResultGrid: NSViewRepresentable {
         /// The edits the cells were last drawn with.
         var shown: CellEdits = [:]
         weak var table: NSTableView?
+        fileprivate var display = Display(matches: [], offset: 0)
+        var onSort: ((String) -> Void)?
 
         init(_ result: ResultSet) { self.result = result }
 
-        func numberOfRows(in tableView: NSTableView) -> Int { result.rows.count }
+        func numberOfRows(in tableView: NSTableView) -> Int { display.rows?.count ?? result.rows.count }
+
+        /// The row of the result shown at a row of the table.
+        private func resultRow(_ row: Int) -> Int {
+            guard let rows = display.rows else { return row }
+            return rows.indices.contains(row) ? rows[row] : -1
+        }
+
+        func visibleRow(of row: Int) -> Int? {
+            guard let rows = display.rows else { return row < result.rows.count ? row : nil }
+            return rows.firstIndex(of: row)
+        }
+
+        func tableView(_ tableView: NSTableView, didClick tableColumn: NSTableColumn) {
+            guard let index = Int(tableColumn.identifier.rawValue), result.columns.indices.contains(index) else { return }
+            onSort?(result.columns[index].name)
+        }
 
         private func current(_ cell: CellRef) -> String? {
             if let edited = edits?.wrappedValue[cell] { return edited }
@@ -89,9 +175,10 @@ struct ResultGrid: NSViewRepresentable {
         }
 
         private func cell(row: Int, column: Int) -> CellRef? {
-            guard let table, row >= 0, column >= 0, row < result.rows.count,
+            let source = row >= 0 ? resultRow(row) : -1
+            guard let table, column >= 0, source >= 0, source < result.rows.count,
                   let index = Int(table.tableColumns[column].identifier.rawValue) else { return nil }
-            return CellRef(row: row, column: index)
+            return CellRef(row: source, column: index)
         }
 
         private func show(_ cell: CellRef, in field: NSTextField) {
@@ -101,13 +188,23 @@ struct ResultGrid: NSViewRepresentable {
             field.placeholderString = value == nil ? "NULL" : nil
             field.textColor = .labelColor
             let isEdited = edits?.wrappedValue.keys.contains(cell) == true
-            field.drawsBackground = isEdited
-            field.backgroundColor = isEdited ? .systemYellow.withAlphaComponent(0.25) : .clear
+            let isFound = display.matches.contains(cell)
+            field.drawsBackground = isEdited || isFound
+            field.backgroundColor = isEdited ? .systemYellow.withAlphaComponent(0.25)
+                : isFound ? .systemCyan.withAlphaComponent(display.current == cell ? 0.55 : 0.25) : .clear
             field.isEditable = canEdit(cell)
         }
 
         func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-            guard let tableColumn, let index = Int(tableColumn.identifier.rawValue) else { return nil }
+            guard let tableColumn else { return nil }
+            guard let index = Int(tableColumn.identifier.rawValue) else {
+                let number = NSTextField(labelWithString: String(display.offset + resultRow(row) + 1))
+                number.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+                number.textColor = .tertiaryLabelColor
+                number.alignment = .right
+                return number
+            }
+            guard resultRow(row) >= 0 else { return nil }
             let field = tableView.makeView(withIdentifier: tableColumn.identifier, owner: nil) as? NSTextField
                 ?? {
                     let field = NSTextField(labelWithString: "")
@@ -117,7 +214,7 @@ struct ResultGrid: NSViewRepresentable {
                     return field
                 }()
             field.delegate = self
-            show(CellRef(row: row, column: index), in: field)
+            show(CellRef(row: resultRow(row), column: index), in: field)
             return field
         }
 

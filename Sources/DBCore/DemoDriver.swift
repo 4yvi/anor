@@ -17,7 +17,18 @@ public struct DemoDriver: DatabaseDriver {
 
     public func tables() async throws -> [TableInfo] { Self.tableList(for: engine) }
 
-    public func rows(of table: TableInfo, limit: Int) async throws -> ResultSet { Self.rows(of: table, limit: limit) }
+    public func rows(of table: TableInfo, page: Page) async throws -> ResultSet {
+        var result = Self.rows(of: table, limit: page.sort == nil ? page.offset + page.limit : 100_000)
+        if let sort = page.sort, let index = result.columns.firstIndex(where: { $0.name == sort.column }) {
+            result.rows.sort {
+                let order = ($0[index] ?? "").localizedStandardCompare($1[index] ?? "")
+                return order == (sort.ascending ? .orderedAscending : .orderedDescending)
+            }
+        }
+        result.rows = Array(result.rows.dropFirst(page.offset).prefix(page.limit))
+        result.isTruncated = page.offset + result.rows.count < (table.rowCount ?? 0)
+        return result
+    }
 
     public func query(_ text: String, limit: Int) async throws -> ResultSet {
         Self.rows(of: Self.tableList(for: engine)[0], limit: min(limit, 200))

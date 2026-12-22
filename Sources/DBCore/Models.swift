@@ -154,13 +154,17 @@ public struct TableInfo: Identifiable, Hashable, Sendable {
 /// What every engine implements. Document and key-value shapes arrive with MongoDB and Redis.
 public protocol DatabaseDriver: Sendable {
     func tables() async throws -> [TableInfo]
-    func rows(of table: TableInfo, limit: Int) async throws -> ResultSet
+    func rows(of table: TableInfo, page: Page) async throws -> ResultSet
     func query(_ text: String, limit: Int) async throws -> ResultSet
     /// Runs the statements in one transaction. Each must change exactly one row, otherwise nothing is saved.
     func apply(_ statements: [String]) async throws
 }
 
 extension DatabaseDriver {
+    public func rows(of table: TableInfo, limit: Int) async throws -> ResultSet {
+        try await rows(of: table, page: Page(limit: limit))
+    }
+
     public func apply(_ statements: [String]) async throws {
         throw DatabaseError(message: "This database is read-only here.")
     }
