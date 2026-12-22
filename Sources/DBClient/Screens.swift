@@ -395,9 +395,11 @@ struct ConsoleView: View {
     @Environment(AppModel.self) private var model
     let connection: ConnectionInfo
     @State private var showHelp = false
+    @State private var popup: CompletionPopup?
 
     var body: some View {
         content(connection)
+            .onChange(of: console(connection).selected.id) { popup = nil }
             .task {
                 if CommandLine.arguments.contains("--run") && console(connection).selected.result == nil {
                     run(connection)
@@ -462,8 +464,15 @@ struct ConsoleView: View {
                     .id(tab.id)
             }
             Card {
-                CodeEditor(text: text(tab, connection), language: language)
+                CodeEditor(text: text(tab, connection), language: language, suggest: { text, cursor, requested in
+                    Completion.suggest(in: text, cursor: cursor, tables: model.tables, engine: connection.engine,
+                                       requested: requested)
+                }, popup: $popup)
                     .id(tab.id)
+                    .overlay(alignment: .topLeading) {
+                        if let popup { CompletionList(popup: popup) }
+                    }
+                    .zIndex(1)
                     .padding(8)
                     .background(Theme.wellFill, in: .rect(cornerRadius: 12))
                     .frame(height: 190)
@@ -507,6 +516,7 @@ struct ConsoleView: View {
 
     private func run(_ connection: ConnectionInfo) {
         let tab = console(connection).selected
+        popup = nil
         model.runConsole(text(tab, connection).wrappedValue, tab: tab.id, on: connection)
     }
 }

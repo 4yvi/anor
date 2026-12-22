@@ -20,3 +20,4 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - Glassmorphism app icon, drawn by `scripts/make-icon.swift`.
 - Console tabs (⌘T, ⌘W), each with its own text and result. The result is now above the input.
 - The console is a tab of the database screen; point at a database in the sidebar to open it. New tab colours. The sidebar lists the consoles of the current database.
+- Autocomplete in the SQL console: keywords, tables, columns and aliases.

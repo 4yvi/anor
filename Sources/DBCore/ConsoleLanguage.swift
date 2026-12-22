@@ -26,7 +26,7 @@ public enum ConsoleLanguage: String, Sendable {
         public let summary: String
     }
 
-    private var keywords: Set<String> {
+    var keywords: Set<String> {
         let list = switch self {
         case .sql:
             "select from where and or not in is null like between order by group having limit offset join left right "
