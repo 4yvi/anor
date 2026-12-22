@@ -14,6 +14,7 @@ scripts/test-mysql.sh      # MariaDB and MySQL, in Docker
 scripts/test-clickhouse.sh # ClickHouse over HTTP and HTTPS, in Docker
 scripts/test-redis.sh      # Redis with and without TLS, in Docker
 scripts/test-mongodb.sh    # MongoDB with and without TLS, in Docker
+scripts/demo-databases.sh  # every database with invented data, to try the app by hand
 ```
 
 The script starts a throwaway PostgreSQL and an unprivileged `sshd` in a temporary directory.
