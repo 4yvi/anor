@@ -1,3 +1,5 @@
+<img src="docs/icon.png" width="128" alt="">
+
 # DB Client
 
 [![CI](https://github.com/4yvi/db-client/actions/workflows/ci.yml/badge.svg)](https://github.com/4yvi/db-client/actions/workflows/ci.yml)

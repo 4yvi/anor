@@ -11,7 +11,7 @@ swift build -c release
 BIN="$(swift build -c release --show-bin-path)/DBClient"
 rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
-cp LICENSE THIRD_PARTY_NOTICES.md "$APP_DIR/Contents/Resources/"
+cp LICENSE THIRD_PARTY_NOTICES.md Resources/AppIcon.icns "$APP_DIR/Contents/Resources/"
 cp "$BIN" "$APP_DIR/Contents/MacOS/DBClient"
 
 cat > "$APP_DIR/Contents/Info.plist" <<PLIST
@@ -22,6 +22,7 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
     <key>CFBundleName</key><string>DBClient</string>
     <key>CFBundleIdentifier</key><string>io.github.4yvi.DBClient</string>
     <key>CFBundleExecutable</key><string>DBClient</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$VERSION</string>
     <key>CFBundleVersion</key><string>$VERSION</string>
