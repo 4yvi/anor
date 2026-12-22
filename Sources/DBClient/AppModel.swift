@@ -145,6 +145,7 @@ final class AppModel {
         connections.removeAll { $0.id == target.id }
         drop(target.id)
         Keychain.delete(for: target.id)
+        Keychain.delete(for: target.id, suffix: Keychain.sshSuffix)
         drafts[target.id] = nil
         writable.remove(target.id)
         if connection?.id == target.id {
@@ -175,12 +176,18 @@ final class AppModel {
         server.user = server.user.trimmingCharacters(in: .whitespaces)
         server.sshHost = form.overSSH == true ? server.sshHost.trimmingCharacters(in: .whitespaces) : ""
         if server.database.isEmpty { server.database = server.user }
+        var ssh = form.ssh
+        ssh.user = ssh.user.trimmingCharacters(in: .whitespaces)
+        server.ssh = form.overSSH == true ? ssh : nil
+        let secret = form.overSSH == true ? form.sshSecret : ""
+        let login = SSHLogin(options: server.ssh, secret: secret)
 
         let info: ConnectionInfo
         let driver: any DatabaseDriver
         if form.engine == .sqlite && form.overSSH == true {
-            let remote = RemoteFile(sshHost: server.sshHost, path: form.path.trimmingCharacters(in: .whitespaces))
-            let live = RemoteSQLiteDriver(host: remote.sshHost, path: remote.path)
+            let remote = RemoteFile(sshHost: server.sshHost, path: form.path.trimmingCharacters(in: .whitespaces),
+                                    ssh: server.ssh)
+            let live = RemoteSQLiteDriver(host: remote.sshHost, path: remote.path, login: login)
             try await live.connect()
             driver = live
             let fileName = ((remote.path as NSString).lastPathComponent as NSString).deletingPathExtension
@@ -193,7 +200,7 @@ final class AppModel {
             info = ConnectionInfo(id: id, name: form.name.isEmpty ? fileName : form.name, engine: .sqlite,
                                   location: form.path, isProduction: form.isProduction)
         } else {
-            let postgres = PostgresDriver(settings: server, password: form.password)
+            let postgres = PostgresDriver(settings: server, password: form.password, login: login)
             try await postgres.connect()
             driver = postgres
             info = ConnectionInfo(id: id, name: form.name.isEmpty ? server.database : form.name, engine: .postgres,
@@ -202,6 +209,7 @@ final class AppModel {
         }
         try Task.checkCancellation()
         if info.server != nil { try Keychain.save(form.password, for: id) }
+        try Keychain.save(secret, for: id, suffix: Keychain.sshSuffix)
         drop(id)
         writable.remove(id)
         drivers[id] = Task { driver }
@@ -223,14 +231,17 @@ final class AppModel {
             form.server = server
             form.overSSH = !server.sshHost.isEmpty
             form.password = Keychain.password(for: target.id)
+            form.ssh = server.ssh ?? SSHOptions()
         } else if let remote = target.remote {
             form.server.sshHost = remote.sshHost
+            form.ssh = remote.ssh ?? SSHOptions()
             form.path = remote.path
             form.overSSH = true
         } else {
             form.path = target.location
             form.overSSH = false
         }
+        if form.overSSH == true { form.sshSecret = Keychain.password(for: target.id, suffix: Keychain.sshSuffix) }
         draft = form
     }
 
@@ -246,14 +257,18 @@ final class AppModel {
         let attempt = Task { () throws -> any DatabaseDriver in
             if isDemo { return DemoDriver(engine: target.engine) }
             if let remote = target.remote {
-                let live = RemoteSQLiteDriver(host: remote.sshHost, path: remote.path)
+                let secret = Keychain.password(for: target.id, suffix: Keychain.sshSuffix)
+                let live = RemoteSQLiteDriver(host: remote.sshHost, path: remote.path,
+                                              login: SSHLogin(options: remote.ssh, secret: secret))
                 try await live.connect()
                 return live
             }
             if target.engine == .sqlite { return try SQLiteDriver(path: target.location, writable: allowWrites) }
             if target.engine == .postgres, let server = target.server {
-                let driver = PostgresDriver(settings: server, password: Keychain.password(for: target.id),
-                                            writable: allowWrites)
+                let driver = PostgresDriver(
+                    settings: server, password: Keychain.password(for: target.id), writable: allowWrites,
+                    login: SSHLogin(options: server.ssh,
+                                    secret: Keychain.password(for: target.id, suffix: Keychain.sshSuffix)))
                 try await driver.connect()
                 return driver
             }

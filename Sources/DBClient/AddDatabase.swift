@@ -12,6 +12,8 @@ struct ConnectionDraft: Identifiable {
     var name = ""
     var server = ServerSettings()
     var password = ""
+    var ssh = SSHOptions(trustNewHost: true)
+    var sshSecret = ""
     /// SQLite: a file on this Mac, or a path on the SSH server.
     var path = ""
     var isProduction = false
@@ -149,7 +151,9 @@ struct AddDatabaseSheet: View {
     private var sshStep: some View {
         Form {
             Section {
-                TextField("SSH server", text: $draft.server.sshHost, prompt: Text("user@host"))
+                TextField("Server address", text: $draft.server.sshHost, prompt: Text("example.com or 203.0.113.5"))
+                TextField("Port", value: $draft.ssh.port, format: .number.grouping(.never), prompt: Text("22"))
+                TextField("User", text: $draft.ssh.user, prompt: Text("root"))
                 if !sshHosts.isEmpty {
                     Picker("From ~/.ssh/config", selection: $draft.server.sshHost) {
                         Text("—").tag("")
@@ -159,13 +163,37 @@ struct AddDatabaseSheet: View {
                         }
                     }
                 }
+            }
+            Section {
+                LabeledContent("Key file") {
+                    Text(draft.ssh.keyFile.isEmpty ? "ssh defaults" : draft.ssh.keyFile)
+                        .lineLimit(1).truncationMode(.middle)
+                    Button("Choose…") { chooseKey() }
+                    if !draft.ssh.keyFile.isEmpty {
+                        Button("Clear", systemImage: "xmark.circle.fill") { draft.ssh.keyFile = "" }
+                            .labelStyle(.iconOnly).buttonStyle(.plain)
+                    }
+                }
+                SecureField("Passphrase or password", text: $draft.sshSecret, prompt: Text("if needed"))
+                Toggle("Trust a new server", isOn: $draft.ssh.trustNewHost)
             } footer: {
-                Text("Sign-in uses keys from your ssh agent or config. Passwords are not asked. "
-                    + "Connect once in Terminal first, so that the server is in known_hosts.")
+                Text("The passphrase is kept in the Keychain. A server seen for the first time is remembered; "
+                    + "if its key changes later, the connection is refused.")
             }
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
+    }
+
+    /// An open panel rather than `fileImporter`: keys live in the hidden `~/.ssh`.
+    private func chooseKey() {
+        let panel = NSOpenPanel()
+        panel.showsHiddenFiles = true
+        panel.directoryURL = .homeDirectory.appendingPathComponent(".ssh")
+        panel.message = "Choose the private key (the file without .pub)"
+        if panel.runModal() == .OK, let url = panel.url {
+            draft.ssh.keyFile = (url.path as NSString).abbreviatingWithTildeInPath
+        }
     }
 
     private var detailsStep: some View {
@@ -224,7 +252,9 @@ struct AddDatabaseSheet: View {
         switch step {
         case .type: draft.engine != nil
         case .place: draft.overSSH != nil
-        case .ssh: !draft.server.sshHost.trimmingCharacters(in: .whitespaces).isEmpty
+        case .ssh:
+            !draft.server.sshHost.trimmingCharacters(in: .whitespaces).isEmpty
+                && (draft.ssh.port.map { (1...65_535).contains($0) } ?? true)
         case .details:
             isSQLite ? !draft.path.isEmpty
                 : !draft.server.host.isEmpty && !draft.server.user.isEmpty && (1...65_535).contains(draft.server.port)

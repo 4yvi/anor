@@ -25,11 +25,13 @@ pg_ctl -D "$TMP/data" -l "$TMP/postgres.log" -w \
 
 ssh-keygen -q -t ed25519 -N '' -f "$TMP/host_key"
 ssh-keygen -q -t ed25519 -N '' -f "$TMP/user_key"
+ssh-keygen -q -t ed25519 -N 'open sesame' -f "$TMP/locked_key"
+cat "$TMP/user_key.pub" "$TMP/locked_key.pub" > "$TMP/authorized"
 cat > "$TMP/sshd_config" <<CONFIG
 Port $SSH_PORT
 ListenAddress 127.0.0.1
 HostKey $TMP/host_key
-AuthorizedKeysFile $TMP/user_key.pub
+AuthorizedKeysFile $TMP/authorized
 PasswordAuthentication no
 StrictModes no
 UsePAM no
@@ -49,4 +51,5 @@ Host tunnel
 CONFIG
 sleep 1
 
-DBCLIENT_PG_PORT=$PG_PORT DBCLIENT_SSH_CONFIG="$TMP/ssh_config" swift test "$@"
+DBCLIENT_PG_PORT=$PG_PORT DBCLIENT_SSH_CONFIG="$TMP/ssh_config" \
+    DBCLIENT_SSH_PORT=$SSH_PORT DBCLIENT_SSH_KEYS="$TMP" swift test "$@"

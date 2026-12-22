@@ -89,11 +89,11 @@ struct PostgresServerTests {
     @Test(.enabled(if: environment["DBCLIENT_SSH_CONFIG"] != nil))
     func connectsThroughAnSSHTunnel() async throws {
         let tunneled = PostgresDriver(settings: settings(ssh: "tunnel"), password: "secret pass",
-                                      sshConfig: environment["DBCLIENT_SSH_CONFIG"])
+                                      login: SSHLogin(configFile: environment["DBCLIENT_SSH_CONFIG"]))
         #expect(try await tunneled.query("SELECT 3", limit: 1).rows == [["3"]])
         await tunneled.close()
         let broken = PostgresDriver(settings: settings(ssh: "nobody@127.0.0.1:1"), password: "",
-                                    sshConfig: environment["DBCLIENT_SSH_CONFIG"])
+                                    login: SSHLogin(configFile: environment["DBCLIENT_SSH_CONFIG"]))
         await #expect(throws: DatabaseError.self) { try await broken.connect() }
     }
 }

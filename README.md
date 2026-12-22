@@ -40,7 +40,7 @@ xattr -dr com.apple.quarantine /Applications/DBClient.app
 
 ## Servers over SSH
 
-The app uses the system `ssh` with your `~/.ssh/config` and ssh agent. It never asks for SSH passwords, and the server must already be in `known_hosts`.
+The app uses the system `ssh`. Address, port, user, key file and its passphrase (or the account password) are set in the app; `~/.ssh/config` and the ssh agent work too, but nothing has to be edited by hand.
 
 For SQLite on a server, queries run there with `sqlite3` (3.37 or newer). Nothing is copied or installed, and the database is opened read-only.
 

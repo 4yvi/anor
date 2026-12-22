@@ -8,12 +8,12 @@ import SQLite3
 public actor RemoteSQLiteDriver: DatabaseDriver {
     private let host: String
     private let path: String
-    private let configFile: String?
+    private let login: SSHLogin
 
-    public init(host: String, path: String, configFile: String? = nil) {
+    public init(host: String, path: String, login: SSHLogin = SSHLogin()) {
         self.host = host
         self.path = path
-        self.configFile = configFile
+        self.login = login
     }
 
     /// Fails early on a wrong host, path or a server without `sqlite3`.
@@ -222,11 +222,11 @@ public actor RemoteSQLiteDriver: DatabaseDriver {
         try statements.forEach(Self.check)
         let mark = "DBC" + UUID().uuidString.replacingOccurrences(of: "-", with: "")
         let script = Self.script(path: path, statements: statements, stopOnError: stopOnError, mark: mark)
-        let (status, output, errors) = try await SSHCommand.run(host: host, script: script, configFile: configFile)
+        let (status, output, errors) = try await SSHCommand.run(host: host, script: script, login: login)
         let parts = output.components(separatedBy: mark + "\n").dropFirst()
         // With `.bail off` a failed statement is expected and leaves its part empty.
         if status != 0 && (stopOnError || parts.count != statements.count) {
-            let message = errors.trimmingCharacters(in: .whitespacesAndNewlines)
+            let message = login.explain(errors)
             throw DatabaseError(message: status == 124 ? "The query took more than 120 seconds." : message)
         }
         return parts.map(Self.parse)
@@ -237,13 +237,13 @@ enum SSHCommand {
     private static let outputLimit = 64_000_000
 
     /// Runs `script` with `sh` on the server. Cancelling the task ends the connection.
-    static func run(host: String, script: String, configFile: String?) async throws -> (Int32, String, String) {
+    static func run(host: String, script: String, login: SSHLogin) async throws -> (Int32, String, String) {
         let process = Process()
         let input = Pipe()
         let output = Pipe()
         let errors = Pipe()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
-        process.arguments = SSHTunnel.options(configFile: configFile) + ["-T", "--", host, "sh -s"]
+        process.arguments = try login.prepare(process) + ["-T", "--", host, "sh -s"]
         process.standardInput = input
         process.standardOutput = output
         process.standardError = errors

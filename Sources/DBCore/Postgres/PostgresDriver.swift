@@ -9,15 +9,15 @@ public actor PostgresDriver: DatabaseDriver {
     private let settings: ServerSettings
     private let password: String
     private let writable: Bool
-    private let sshConfig: String?
+    private let login: SSHLogin
     private var tunnel: SSHTunnel?
     private var connecting: Task<(PostgresSession, any Channel), any Error>?
 
-    public init(settings: ServerSettings, password: String, writable: Bool = false, sshConfig: String? = nil) {
+    public init(settings: ServerSettings, password: String, writable: Bool = false, login: SSHLogin? = nil) {
         self.settings = settings
         self.password = password
         self.writable = writable
-        self.sshConfig = sshConfig
+        self.login = login ?? SSHLogin(options: settings.ssh)
     }
 
     deinit {
@@ -52,7 +52,7 @@ public actor PostgresDriver: DatabaseDriver {
         tunnel = nil
         if !settings.sshHost.isEmpty {
             let opened = try await SSHTunnel.open(destination: settings.sshHost, host: host, port: port,
-                                                  configFile: sshConfig)
+                                                  login: login)
             tunnel = opened
             host = "127.0.0.1"
             port = opened.localPort

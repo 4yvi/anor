@@ -43,7 +43,7 @@ struct RemoteSQLiteTests {
             INSERT INTO parent VALUES (1); INSERT INTO "odd child" VALUES (1, 'a' || char(10) || 'б'), (NULL, '');
             CREATE VIEW everything AS SELECT * FROM parent;
             """)
-        let remote = RemoteSQLiteDriver(host: "tunnel", path: path, configFile: configFile)
+        let remote = RemoteSQLiteDriver(host: "tunnel", path: path, login: SSHLogin(configFile: configFile))
         let tables = try await remote.tables()
         #expect(tables.map(\.name) == ["everything", "odd child", "parent"])
         #expect(tables.map(\.rowCount) == [1, 2, 1])
@@ -57,14 +57,42 @@ struct RemoteSQLiteTests {
     @Test func neverWritesEvenToAClosedWALDatabase() async throws {
         let path: String
         do { (_, path) = try await database("closed.db", "PRAGMA journal_mode=WAL; CREATE TABLE t(x);") }
-        let remote = RemoteSQLiteDriver(host: "tunnel", path: path, configFile: configFile)
+        let remote = RemoteSQLiteDriver(host: "tunnel", path: path, login: SSHLogin(configFile: configFile))
         try await remote.connect()
         await #expect(throws: DatabaseError.self) { _ = try await remote.query("INSERT INTO t VALUES (1)", limit: 1) }
         #expect(try await remote.query("SELECT count(*) FROM t", limit: 1).rows == [["0"]])
     }
 
+    /// Everything from the form, nothing from a config file: port, user, key and its passphrase.
+    @Test func signsInWithSettingsFromTheApp() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        let port = try #require(environment["DBCLIENT_SSH_PORT"].flatMap(Int.init))
+        let keys = try #require(environment["DBCLIENT_SSH_KEYS"])
+        let (_, path) = try await database("keys.db", "CREATE TABLE t(x); INSERT INTO t VALUES (5);")
+        // Keeps the throwaway server out of the real known_hosts.
+        let config = folder.appendingPathComponent("config")
+        try "UserKnownHostsFile \(folder.path)/known_hosts\n".write(to: config, atomically: true, encoding: .utf8)
+
+        func remote(key: String, secret: String = "", trust: Bool = true) -> RemoteSQLiteDriver {
+            let options = SSHOptions(port: port, user: NSUserName(), keyFile: "\(keys)/\(key)", trustNewHost: trust)
+            return RemoteSQLiteDriver(host: "127.0.0.1", path: path,
+                                      login: SSHLogin(options: options, secret: secret, configFile: config.path))
+        }
+        for secret in ["", "open sesame"] {
+            await #expect(throws: DatabaseError.self) {
+                try await remote(key: "locked_key", secret: secret, trust: false).connect()
+            }
+        }
+        #expect(try await remote(key: "user_key").query("SELECT x FROM t", limit: 1).rows == [["5"]])
+        #expect(try await remote(key: "locked_key", secret: "open sesame").query("SELECT x FROM t", limit: 1).rows
+            == [["5"]])
+        for secret in ["", "wrong"] {
+            await #expect(throws: DatabaseError.self) { try await remote(key: "locked_key", secret: secret).connect() }
+        }
+    }
+
     @Test func reportsAMissingFile() async throws {
-        let remote = RemoteSQLiteDriver(host: "tunnel", path: "/nonexistent.db", configFile: configFile)
+        let remote = RemoteSQLiteDriver(host: "tunnel", path: "/nonexistent.db", login: SSHLogin(configFile: configFile))
         await #expect(throws: DatabaseError.self) { try await remote.connect() }
     }
 }

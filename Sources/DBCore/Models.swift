@@ -17,9 +17,11 @@ public struct ServerSettings: Hashable, Sendable, Codable {
     public var tls: TLSMode
     /// Empty for a direct connection, otherwise `user@host` or an alias from `~/.ssh/config`.
     public var sshHost: String
+    public var ssh: SSHOptions?
 
     public init(host: String = "localhost", port: Int = 5432, database: String = "", user: String = "",
-                tls: TLSMode = .verified, sshHost: String = "") {
+                tls: TLSMode = .verified, sshHost: String = "", ssh: SSHOptions? = nil) {
+        self.ssh = ssh
         self.host = host
         self.port = port
         self.database = database
@@ -29,12 +31,31 @@ public struct ServerSettings: Hashable, Sendable, Codable {
     }
 }
 
+/// How to sign in to an SSH server. Empty fields fall back to `~/.ssh/config` and the ssh agent.
+/// The key passphrase or password is not here: it belongs in the Keychain.
+public struct SSHOptions: Hashable, Sendable, Codable {
+    public var port: Int?
+    public var user: String
+    public var keyFile: String
+    /// Accept the key of a server seen for the first time. A changed key is always refused.
+    public var trustNewHost: Bool
+
+    public init(port: Int? = nil, user: String = "", keyFile: String = "", trustNewHost: Bool = false) {
+        self.port = port
+        self.user = user
+        self.keyFile = keyFile
+        self.trustNewHost = trustNewHost
+    }
+}
+
 /// A SQLite file on an SSH server.
 public struct RemoteFile: Hashable, Sendable, Codable {
     public var sshHost: String
     public var path: String
+    public var ssh: SSHOptions?
 
-    public init(sshHost: String, path: String) {
+    public init(sshHost: String, path: String, ssh: SSHOptions? = nil) {
+        self.ssh = ssh
         self.sshHost = sshHost
         self.path = path
     }

@@ -24,18 +24,12 @@ public final class SSHTunnel: @unchecked Sendable {
         lock.withLock { running.values.forEach { $0.terminate() } }
     }
 
-    /// BatchMode: there is no terminal to type a passphrase into, keys must come from the agent or config.
-    static func options(configFile: String?) -> [String] {
-        (configFile.map { ["-F", $0] } ?? [])
-            + ["BatchMode=yes", "ConnectTimeout=10", "ServerAliveInterval=30"].flatMap { ["-o", $0] }
-    }
-
     public static func open(destination: String, host: String, port: Int,
-                            configFile: String? = nil) async throws -> SSHTunnel {
+                            login: SSHLogin = SSHLogin()) async throws -> SSHTunnel {
         let localPort = try freePort()
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
-        var arguments = options(configFile: configFile) + ["-o", "ExitOnForwardFailure=yes"]
+        var arguments = try login.prepare(process) + ["-o", "ExitOnForwardFailure=yes"]
         let target = host.contains(":") ? "[\(host)]" : host
         arguments += ["-N", "-T", "-L", "127.0.0.1:\(localPort):\(target):\(port)", "--", destination]
         process.arguments = arguments
@@ -51,7 +45,7 @@ public final class SSHTunnel: @unchecked Sendable {
             try Task.checkCancellation()
             if !process.isRunning {
                 let text = String(decoding: errors.fileHandleForReading.availableData, as: UTF8.self)
-                throw DatabaseError(message: "SSH tunnel failed. " + text.trimmingCharacters(in: .whitespacesAndNewlines))
+                throw DatabaseError(message: "SSH tunnel failed. " + login.explain(text))
             }
             if isListening(localPort) { return tunnel }
             try await Task.sleep(for: .milliseconds(100))
