@@ -47,7 +47,7 @@ struct ReviewSheet: View {
             .background(Theme.wellFill, in: .rect(cornerRadius: 10))
             if let failure { Text(failure).foregroundStyle(.red).textSelection(.enabled) }
             HStack {
-                if isApplying { ProgressView().controlSize(.small) }
+                if isApplying { PendingLabel(text: "Applying…") }
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).disabled(isApplying)
                 Button(connection.isProduction ? "Apply to production" : "Apply") {

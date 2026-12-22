@@ -42,7 +42,12 @@ struct Sidebar: View {
                     row("Connections", symbol: "square.grid.2x2", screen: .connections)
                     if model.connection != nil { row("Console", symbol: "terminal", screen: .editor) }
                     if !model.connections.isEmpty { connectionList }
-                    if !model.tables.isEmpty { tableList }
+                    if !model.tables.isEmpty {
+                        tableList
+                    } else if model.isLoading {
+                        header(engine.objectsTitle)
+                        Skeleton(shape: .sidebar)
+                    }
                 }
                 .padding(.horizontal, 10)
                 .padding(.bottom, 10)

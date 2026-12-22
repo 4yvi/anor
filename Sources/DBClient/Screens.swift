@@ -79,6 +79,7 @@ struct DatabaseScreen: View {
     private func subtitle(_ connection: ConnectionInfo) -> String {
         let text = "\(connection.engine.rawValue) · \((connection.location as NSString).abbreviatingWithTildeInPath)"
         let place = connection.remote == nil ? text : "\(text) · live over SSH"
+        if model.isLoading { return "\(place) · loading…" }
         return model.loadedAt.map { "\(place) · loaded \(clockText($0))" } ?? place
     }
 
@@ -86,6 +87,7 @@ struct DatabaseScreen: View {
         let engine = connection.engine
         let tables = model.tables
         let sizes = tables.compactMap(\.byteSize)
+        let isWaiting = tables.isEmpty && model.isLoading
         return VStack(spacing: 14) {
             ScreenHeader(title: connection.name,
                          subtitle: subtitle(connection),
@@ -94,11 +96,12 @@ struct DatabaseScreen: View {
                 Button("Console", systemImage: "terminal") { model.screen = .editor }
             }
             HStack(spacing: 14) {
-                StatCard(title: engine.objectsTitle, value: tables.count.formatted(), symbol: "tablecells")
+                StatCard(title: engine.objectsTitle, value: isWaiting ? nil : tables.count.formatted(),
+                         symbol: "tablecells")
                 StatCard(title: engine.rowsTitle,
-                         value: (tables.contains(where: \.isEstimate) ? "~" : "")
+                         value: isWaiting ? nil : (tables.contains(where: \.isEstimate) ? "~" : "")
                              + tables.compactMap(\.rowCount).reduce(0, +).formatted(), symbol: "number")
-                StatCard(title: "Size", value: sizes.isEmpty ? "—" : byteText(sizes.reduce(0, +)),
+                StatCard(title: "Size", value: isWaiting ? nil : sizes.isEmpty ? "—" : byteText(sizes.reduce(0, +)),
                          symbol: "internaldrive")
             }
             // Only engines with foreign keys have something to draw.
@@ -140,10 +143,12 @@ struct DatabaseScreen: View {
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 10)
                 if tables.isEmpty {
-                    Group {
-                        if model.isLoading { ProgressView() } else { Text("Nothing here yet").foregroundStyle(.secondary) }
+                    if model.isLoading {
+                        Skeleton(shape: .list).frame(maxHeight: .infinity, alignment: .top)
+                    } else {
+                        Text("Nothing here yet").foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     ScrollView {
                         LazyVStack(spacing: 2) {
@@ -278,7 +283,9 @@ struct TableScreen: View {
                         StatCard(title: connection.engine.rowsTitle, value: countText(table),
                                  symbol: "number")
                         StatCard(title: "Size", value: table.byteSize.map(byteText) ?? "—", symbol: "internaldrive")
-                        StatCard(title: "Load time", value: duration.map(timeText) ?? "—", symbol: "clock")
+                        StatCard(title: "Load time",
+                                 value: result == nil && failure == nil ? nil : duration.map(timeText) ?? "—",
+                                 symbol: "clock")
                     }
                     Card(title: "Data", detail: result.map { data in
                         readAt.map { "\(rowsText(data)) · loaded \($0.formatted(date: .omitted, time: .shortened))" }
@@ -294,7 +301,7 @@ struct TableScreen: View {
                                                    description: Text(failure))
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                         } else {
-                            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                            Skeleton(shape: .grid).frame(maxHeight: .infinity, alignment: .top).clipped()
                         }
                     }
                 }
@@ -447,7 +454,7 @@ struct EditorScreen: View {
 
     @ViewBuilder private var output: some View {
         if running != nil {
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            Skeleton(shape: .grid).frame(maxHeight: .infinity, alignment: .top).clipped()
         } else if let failure {
             ContentUnavailableView("Query failed", systemImage: "exclamationmark.triangle",
                                    description: Text(failure))
@@ -492,13 +499,18 @@ struct EditorScreen: View {
 
 struct StatCard: View {
     let title: String
-    let value: String
+    /// `nil` while loading.
+    let value: String?
     let symbol: String
 
     var body: some View {
         Card {
             Label(title, systemImage: symbol).foregroundStyle(.secondary)
-            Text(value).font(.system(size: 28, weight: .semibold).monospacedDigit()).lineLimit(1)
+            if let value {
+                Text(value).font(.system(size: 28, weight: .semibold).monospacedDigit()).lineLimit(1)
+            } else {
+                SkeletonValue()
+            }
         }
     }
 }

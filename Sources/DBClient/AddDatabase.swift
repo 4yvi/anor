@@ -263,7 +263,7 @@ struct AddDatabaseSheet: View {
 
     private var footer: some View {
         HStack {
-            if saving != nil { ProgressView().controlSize(.small) }
+            if saving != nil { PendingLabel(text: "Connecting…") }
             Spacer()
             Button("Cancel") {
                 saving?.cancel()
