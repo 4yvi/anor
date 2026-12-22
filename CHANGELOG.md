@@ -16,3 +16,4 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - Cell editing in tables with a primary key: review the SQL, then apply it in one transaction.
 - Tables already read are cached: switching between databases is instant, Refresh reads them again.
 - Skeleton placeholders instead of spinners while loading.
+- Table search on the database screen, shared with the sidebar.

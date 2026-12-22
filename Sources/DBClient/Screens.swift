@@ -107,23 +107,39 @@ struct DatabaseScreen: View {
             // Only engines with foreign keys have something to draw.
             let hasSchema = engine != .redis && engine != .mongodb && engine != .clickhouse
             Card {
-                if hasSchema {
-                    Picker("View", selection: $showDiagram) {
-                        Text(engine.objectsTitle).tag(false)
-                        Text("Diagram").tag(true)
+                HStack(spacing: 12) {
+                    if hasSchema {
+                        Picker("View", selection: $showDiagram) {
+                            Text(engine.objectsTitle).tag(false)
+                            Text("Diagram").tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .fixedSize()
+                    } else {
+                        Text(engine.objectsTitle).font(.headline)
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .fixedSize()
-                } else {
-                    Text(engine.objectsTitle).font(.headline)
+                    Spacer()
+                    // The diagram always shows the whole schema: links would be lost with hidden tables.
+                    if !(hasSchema && showDiagram) {
+                        @Bindable var model = model
+                        if !model.search.isEmpty {
+                            Text("\(model.foundTables.count) of \(tables.count)").foregroundStyle(.secondary)
+                        }
+                        SearchField(prompt: "Find a \(engine == .redis || engine == .mongodb ? "name" : "table")",
+                                    text: $model.search) {}
+                            .frame(width: 280)
+                    }
                 }
                 if hasSchema && showDiagram && !tables.isEmpty {
                     SchemaDiagram(tables: tables, tint: engine.tint) { model.show($0) }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .id(connection.id)
+                } else if tables.isEmpty || !model.foundTables.isEmpty {
+                    list(model.foundTables, engine: engine)
                 } else {
-                    list(tables, engine: engine)
+                    ContentUnavailableView.search(text: model.search)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
             .frame(maxHeight: .infinity, alignment: .top)

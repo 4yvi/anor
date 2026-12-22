@@ -16,25 +16,23 @@ struct Sidebar: View {
 
     private var engine: Engine { model.connection?.engine ?? .sqlite }
 
-    private var tables: [TableInfo] {
-        model.tables.filter { model.search.isEmpty || $0.name.localizedCaseInsensitiveContains(model.search) }
-    }
+    private var tables: [TableInfo] { model.foundTables }
 
     var body: some View {
         @Bindable var model = model
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Search \(engine.objectsTitle.lowercased())", text: $model.search)
-                    .textFieldStyle(.plain)
-                    .focused($searchFocused)
+            SearchField(prompt: "Search \(engine.objectsTitle.lowercased())", text: $model.search,
+                        focused: $searchFocused) {
                 Button("⌥⌘F") { searchFocused = true }
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
-                    .keyboardShortcut("f", modifiers: [.command, .option])
             }
-            .padding(10)
-            .background(Color.white.opacity(0.08), in: .rect(cornerRadius: 12))
+            .background {
+                Button("Search") { searchFocused = true }
+                    .keyboardShortcut("f", modifiers: [.command, .option])
+                    .opacity(0)
+                    .accessibilityHidden(true)
+            }
             .padding(10)
 
             ScrollView {
@@ -84,6 +82,7 @@ struct Sidebar: View {
 
     @ViewBuilder private var tableList: some View {
         header(engine.objectsTitle)
+        if tables.isEmpty { Text("No matches").font(.callout).foregroundStyle(.secondary).padding(.leading, 6) }
         ForEach(tables) { table in
             SidebarRow(isSelected: model.screen == .table && table.id == model.table?.id) {
                 model.show(table)
@@ -111,6 +110,41 @@ struct Sidebar: View {
             Image(systemName: symbol).frame(width: 26)
             Text(title)
             Spacer()
+        }
+    }
+}
+
+/// A search box with a clear button; Escape empties it too.
+struct SearchField<Accessory: View>: View {
+    let prompt: String
+    @Binding var text: String
+    var focused: FocusState<Bool>.Binding?
+    @ViewBuilder var accessory: Accessory
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            field
+                .textFieldStyle(.plain)
+                .onExitCommand { text = "" }
+            if text.isEmpty {
+                accessory
+            } else {
+                Button("Clear search", systemImage: "xmark.circle.fill") { text = "" }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(10)
+        .background(Color.white.opacity(0.08), in: .rect(cornerRadius: 12))
+    }
+
+    @ViewBuilder private var field: some View {
+        if let focused {
+            TextField(prompt, text: $text).focused(focused)
+        } else {
+            TextField(prompt, text: $text)
         }
     }
 }

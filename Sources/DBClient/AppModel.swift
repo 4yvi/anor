@@ -25,7 +25,12 @@ final class AppModel {
     /// Running reads, one per connection: switching away does not throw their work out.
     private var loads: [UUID: Task<Void, Never>] = [:]
     private(set) var writable: Set<UUID> = []
+    /// Part of a table name; filters the sidebar and the database screen.
     var search = ""
+    var foundTables: [TableInfo] {
+        let text = search.trimmingCharacters(in: .whitespaces)
+        return text.isEmpty ? tables : tables.filter { $0.name.localizedCaseInsensitiveContains(text) }
+    }
     var showSidebar = true
     var failure: String?
     /// Console text per connection, so switching databases does not lose it.
