@@ -1,7 +1,7 @@
 #!/usr/bin/env swift
 // Draws the app icon from code, so that it needs no third-party artwork.
-// Usage: swift scripts/make-icon.swift [--black]   (writes Resources/AppIcon.icns and docs/icon.png)
-// The default background is a colour gradient; `--black` puts the same glass on black.
+// Usage: swift scripts/make-icon.swift [--colour]   (writes Resources/AppIcon.icns and docs/icon.png)
+// The glass sits on black; `--colour` puts it on a colour gradient instead.
 import AppKit
 import CoreImage
 
@@ -22,7 +22,7 @@ func fill(_ context: CGContext, _ path: CGPath, _ colors: [CGColor], from: CGPoi
 }
 
 let space = CGColorSpace(name: CGColorSpace.sRGB)!
-let isBlack = CommandLine.arguments.contains("--black")
+let isBlack = !CommandLine.arguments.contains("--colour")
 let imaging = CIContext(options: [.workingColorSpace: space, .outputColorSpace: space])
 
 func glow(_ context: CGContext, _ center: CGPoint, _ radius: CGFloat, _ hex: UInt32, _ alpha: CGFloat) {
