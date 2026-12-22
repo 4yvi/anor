@@ -44,6 +44,18 @@ CREATE VIEW broken AS SELECT * FROM "odd ""name";
     #expect(result.changedRows == 2)
 }
 
+@Test func closedWALDatabaseOpensReadOnly() async throws {
+    let path = try await temporaryDatabase("PRAGMA journal_mode=WAL; CREATE TABLE t(x); INSERT INTO t VALUES (1);")
+    try? FileManager.default.removeItem(atPath: path + "-wal")
+    try? FileManager.default.removeItem(atPath: path + "-shm")
+    let reader = try SQLiteDriver(path: path)
+    #expect(try await reader.query("SELECT x FROM t", limit: 1).rows == [["1"]])
+    for attempt in ["DELETE FROM t", "PRAGMA query_only = 0; DELETE FROM t", "PRAGMA Query_Only=OFF", "PRAGMA journal_mode=DELETE"] {
+        await #expect(throws: DatabaseError.self) { _ = try await reader.query(attempt, limit: 1) }
+    }
+    #expect(try await reader.query("SELECT count(*) FROM t", limit: 1).rows == [["1"]])
+}
+
 @Test func rejectsMissingAndForeignFiles() async throws {
     #expect(throws: DatabaseError.self) { _ = try SQLiteDriver(path: "/nonexistent/nothing.db") }
     let text = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).txt")

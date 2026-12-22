@@ -14,23 +14,50 @@ public actor SQLiteDriver: DatabaseDriver {
     private nonisolated(unsafe) let handle: OpaquePointer
 
     public init(path: String, writable: Bool = false, create: Bool = false) throws {
-        var pointer: OpaquePointer?
         var flags = writable || create ? SQLITE_OPEN_READWRITE : SQLITE_OPEN_READONLY
         if create { flags |= SQLITE_OPEN_CREATE }
-        let status = sqlite3_open_v2(path, &pointer, flags, nil)
-        guard status == SQLITE_OK, let pointer else {
-            let message = pointer.map { String(cString: sqlite3_errmsg($0)) } ?? "Cannot open the database"
-            sqlite3_close_v2(pointer)
-            throw DatabaseError(message: message)
+        var opened = Self.openHandle(path, flags: flags)
+        // A WAL database without its helper files cannot be opened read-only: SQLite has to create them.
+        // Open it for writing and forbid changes on the connection instead.
+        if !writable, !create, case .failure(let error) = opened, error.code == SQLITE_CANTOPEN,
+           FileManager.default.fileExists(atPath: path) {
+            opened = Self.openHandle(path, flags: SQLITE_OPEN_READWRITE).flatMap { pointer in
+                guard sqlite3_exec(pointer, "PRAGMA query_only = 1", nil, nil, nil) == SQLITE_OK else {
+                    sqlite3_close_v2(pointer)
+                    return .failure(error)
+                }
+                // Without this a statement could simply switch the guard off again.
+                sqlite3_set_authorizer(pointer, { _, action, name, value, _, _ in
+                    action == SQLITE_PRAGMA && value != nil && name.map {
+                        ["query_only", "journal_mode"].contains(String(cString: $0).lowercased())
+                    } == true ? SQLITE_DENY : SQLITE_OK
+                }, nil)
+                return .success(pointer)
+            }
         }
-        handle = pointer
-        sqlite3_busy_timeout(handle, 3000)
-        // Opening is lazy: read the schema now so that a file that is not a database fails here.
-        guard sqlite3_exec(handle, "SELECT count(*) FROM sqlite_schema", nil, nil, nil) == SQLITE_OK else {
-            let message = String(cString: sqlite3_errmsg(handle))
-            sqlite3_close_v2(handle)
-            throw DatabaseError(message: message)
+        switch opened {
+        case .success(let pointer): handle = pointer
+        case .failure(let error): throw DatabaseError(message: error.message)
         }
+    }
+
+    private struct OpenFailure: Error {
+        let code: Int32
+        let message: String
+    }
+
+    private static func openHandle(_ path: String, flags: Int32) -> Result<OpaquePointer, OpenFailure> {
+        var pointer: OpaquePointer?
+        var status = sqlite3_open_v2(path, &pointer, flags, nil)
+        if status == SQLITE_OK, let pointer {
+            sqlite3_busy_timeout(pointer, 3000)
+            // Opening is lazy: read the schema now so that a file that is not a database fails here.
+            status = sqlite3_exec(pointer, "SELECT count(*) FROM sqlite_schema", nil, nil, nil)
+            if status == SQLITE_OK { return .success(pointer) }
+        }
+        let message = pointer.map { String(cString: sqlite3_errmsg($0)) } ?? "Cannot open the database"
+        sqlite3_close_v2(pointer)
+        return .failure(OpenFailure(code: status & 0xff, message: message))
     }
 
     deinit { sqlite3_close_v2(handle) }

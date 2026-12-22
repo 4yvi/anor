@@ -24,11 +24,13 @@ final class AppModel {
     /// Console text per connection, so switching databases does not lose it.
     var drafts: [UUID: String] = [:]
 
-    /// The server connection form, when open.
-    var draft: ServerDraft?
+    /// The add or edit wizard, when open.
+    var draft: ConnectionDraft?
     /// One attempt per connection, so that two screens asking at once open one driver.
     private var drivers: [UUID: Task<any DatabaseDriver, any Error>] = [:]
     private var online: Set<UUID> = []
+    /// Grows with every reload, so that open data is read again.
+    private(set) var generation = 0
     private var loading: Task<Void, Never>?
     private let arguments = CommandLine.arguments
     /// `--demo` shows invented connections and `--open <file>` a single database; neither touches the saved list.
@@ -64,7 +66,14 @@ final class AppModel {
         }
 
         // Flags used for screenshots.
-        if arguments.contains("--new-server") { draft = ServerDraft() }
+        // `--add`, optionally followed by an engine and `ssh` or `direct`, opens the wizard at that point.
+        if let index = arguments.firstIndex(of: "--add") {
+            var wizard = ConnectionDraft()
+            let rest = arguments.dropFirst(index + 1)
+            wizard.engine = rest.first.flatMap { name in Engine.allCases.first { $0.rawValue.lowercased() == name } }
+            if let place = rest.dropFirst().first { wizard.overSSH = place == "ssh" }
+            draft = wizard
+        }
         if let name = value(after: "--connection"), let match = connections.first(where: { $0.name == name }) {
             open(match)
         }
@@ -159,20 +168,40 @@ final class AppModel {
     }
 
     /// Connects before saving, so that a wrong address or password never reaches the list.
-    func save(_ form: ServerDraft) async throws {
+    func save(_ form: ConnectionDraft) async throws {
+        let id = form.existing?.id ?? UUID()
         var server = form.server
         server.host = server.host.trimmingCharacters(in: .whitespaces)
         server.user = server.user.trimmingCharacters(in: .whitespaces)
-        server.sshHost = server.sshHost.trimmingCharacters(in: .whitespaces)
+        server.sshHost = form.overSSH == true ? server.sshHost.trimmingCharacters(in: .whitespaces) : ""
         if server.database.isEmpty { server.database = server.user }
-        let id = form.existing?.id ?? UUID()
-        let info = ConnectionInfo(id: id, name: form.name.isEmpty ? server.database : form.name, engine: .postgres,
+
+        let info: ConnectionInfo
+        let driver: any DatabaseDriver
+        if form.engine == .sqlite && form.overSSH == true {
+            let remote = RemoteFile(sshHost: server.sshHost, path: form.path.trimmingCharacters(in: .whitespaces))
+            let live = RemoteSQLiteDriver(host: remote.sshHost, path: remote.path)
+            try await live.connect()
+            driver = live
+            let fileName = ((remote.path as NSString).lastPathComponent as NSString).deletingPathExtension
+            info = ConnectionInfo(id: id, name: form.name.isEmpty ? fileName : form.name, engine: .sqlite,
+                                  location: "\(remote.sshHost):\(remote.path)", isProduction: form.isProduction,
+                                  remote: remote)
+        } else if form.engine == .sqlite {
+            driver = try SQLiteDriver(path: form.path)
+            let fileName = URL(fileURLWithPath: form.path).deletingPathExtension().lastPathComponent
+            info = ConnectionInfo(id: id, name: form.name.isEmpty ? fileName : form.name, engine: .sqlite,
+                                  location: form.path, isProduction: form.isProduction)
+        } else {
+            let postgres = PostgresDriver(settings: server, password: form.password)
+            try await postgres.connect()
+            driver = postgres
+            info = ConnectionInfo(id: id, name: form.name.isEmpty ? server.database : form.name, engine: .postgres,
                                   location: "\(server.host):\(server.port)/\(server.database)",
                                   isProduction: form.isProduction, server: server)
-        let driver = PostgresDriver(settings: server, password: form.password)
-        try await driver.connect()
+        }
         try Task.checkCancellation()
-        try Keychain.save(form.password, for: id)
+        if info.server != nil { try Keychain.save(form.password, for: id) }
         drop(id)
         writable.remove(id)
         drivers[id] = Task { driver }
@@ -188,9 +217,21 @@ final class AppModel {
     }
 
     func edit(_ target: ConnectionInfo) {
-        guard let server = target.server else { return }
-        draft = ServerDraft(existing: target, name: target.name, server: server,
-                            password: Keychain.password(for: target.id), isProduction: target.isProduction)
+        var form = ConnectionDraft(existing: target, engine: target.engine, name: target.name,
+                                   isProduction: target.isProduction)
+        if let server = target.server {
+            form.server = server
+            form.overSSH = !server.sshHost.isEmpty
+            form.password = Keychain.password(for: target.id)
+        } else if let remote = target.remote {
+            form.server.sshHost = remote.sshHost
+            form.path = remote.path
+            form.overSSH = true
+        } else {
+            form.path = target.location
+            form.overSSH = false
+        }
+        draft = form
     }
 
     private func drop(_ id: UUID) {
@@ -204,6 +245,11 @@ final class AppModel {
         let allowWrites = writable.contains(target.id)
         let attempt = Task { () throws -> any DatabaseDriver in
             if isDemo { return DemoDriver(engine: target.engine) }
+            if let remote = target.remote {
+                let live = RemoteSQLiteDriver(host: remote.sshHost, path: remote.path)
+                try await live.connect()
+                return live
+            }
             if target.engine == .sqlite { return try SQLiteDriver(path: target.location, writable: allowWrites) }
             if target.engine == .postgres, let server = target.server {
                 let driver = PostgresDriver(settings: server, password: Keychain.password(for: target.id),
@@ -216,7 +262,9 @@ final class AppModel {
         drivers[target.id] = attempt
         do {
             let driver = try await attempt.value
-            if drivers[target.id] == attempt { online.insert(target.id) }
+            if drivers[target.id] == attempt {
+                online.insert(target.id)
+            }
             return driver
         } catch {
             if drivers[target.id] == attempt { drop(target.id) }
@@ -256,6 +304,7 @@ final class AppModel {
                 guard !Task.isCancelled else { return }
                 tables = found
                 table = table.flatMap { old in found.first { $0.name == old.name } }
+                generation += 1
             } catch {
                 guard !Task.isCancelled else { return }
                 tables = []

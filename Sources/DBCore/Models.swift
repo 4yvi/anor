@@ -29,6 +29,17 @@ public struct ServerSettings: Hashable, Sendable, Codable {
     }
 }
 
+/// A SQLite file on an SSH server.
+public struct RemoteFile: Hashable, Sendable, Codable {
+    public var sshHost: String
+    public var path: String
+
+    public init(sshHost: String, path: String) {
+        self.sshHost = sshHost
+        self.path = path
+    }
+}
+
 /// A saved connection. Never holds a password: those belong in the Keychain.
 public struct ConnectionInfo: Identifiable, Hashable, Sendable, Codable {
     public let id: UUID
@@ -38,9 +49,11 @@ public struct ConnectionInfo: Identifiable, Hashable, Sendable, Codable {
     public var isProduction: Bool
     /// `nil` for file databases.
     public var server: ServerSettings?
+    public var remote: RemoteFile?
 
     public init(id: UUID = UUID(), name: String, engine: Engine, location: String, isProduction: Bool = false,
-                server: ServerSettings? = nil) {
+                server: ServerSettings? = nil, remote: RemoteFile? = nil) {
+        self.remote = remote
         self.id = id
         self.server = server
         self.name = name

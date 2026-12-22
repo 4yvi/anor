@@ -101,7 +101,7 @@ struct ConnectionMenu: View {
     let connection: ConnectionInfo
 
     var body: some View {
-        if connection.server != nil { Button("Edit…") { model.edit(connection) } }
+        Button("Edit…") { model.edit(connection) }
         Button("Remove from list") { model.remove(connection) }
     }
 }

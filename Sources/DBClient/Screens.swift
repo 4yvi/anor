@@ -8,17 +8,15 @@ struct ConnectionsScreen: View {
         VStack(spacing: 14) {
             ScreenHeader(title: "Connections", subtitle: "\(model.connections.count) saved") {
                 Button("Sample database", systemImage: "books.vertical") { Task { await model.openSample() } }
-                Button("Open file…", systemImage: "doc") { model.chooseDatabase() }
-                Button("New server…", systemImage: "plus") { model.draft = ServerDraft() }
+                Button("Add database…", systemImage: "plus") { model.draft = ConnectionDraft() }
             }
             if model.connections.isEmpty {
                 ContentUnavailableView {
                     Label("No databases yet", systemImage: "cylinder")
                 } description: {
-                    Text("Open a SQLite file, connect to PostgreSQL, or try the sample bookshop.")
+                    Text("Add a SQLite or PostgreSQL database, or try the sample bookshop.")
                 } actions: {
-                    Button("Open database…") { model.chooseDatabase() }
-                    Button("Connect to PostgreSQL…") { model.draft = ServerDraft() }
+                    Button("Add database…") { model.draft = ConnectionDraft() }
                     Button("Create sample database") { Task { await model.openSample() } }
                 }
                 .frame(maxHeight: .infinity)
@@ -72,13 +70,18 @@ struct DatabaseScreen: View {
         }
     }
 
+    private func subtitle(_ connection: ConnectionInfo) -> String {
+        let text = "\(connection.engine.rawValue) · \((connection.location as NSString).abbreviatingWithTildeInPath)"
+        return connection.remote == nil ? text : "\(text) · live over SSH"
+    }
+
     private func content(_ connection: ConnectionInfo) -> some View {
         let engine = connection.engine
         let tables = model.tables
         let sizes = tables.compactMap(\.byteSize)
         return VStack(spacing: 14) {
             ScreenHeader(title: connection.name,
-                         subtitle: "\(engine.rawValue) · \((connection.location as NSString).abbreviatingWithTildeInPath)",
+                         subtitle: subtitle(connection),
                          engine: engine) {
                 Button("Refresh", systemImage: "arrow.clockwise") { model.reload() }
                 Button("Console", systemImage: "terminal") { model.screen = .editor }
@@ -182,7 +185,7 @@ struct TableScreen: View {
     var body: some View {
         if let connection = model.connection, let table = model.table {
             content(connection, table)
-                .task(id: "\(connection.id) \(table.hashValue)") { await load(connection, table) }
+                .task(id: "\(connection.id) \(table.hashValue) \(model.generation)") { await load(connection, table) }
         }
     }
 
@@ -308,7 +311,8 @@ struct EditorScreen: View {
                 }
                 .tint(isWritable ? .red : nil)
                 .help(isWritable ? "Block changes to this database" : "Allow this console to change the database")
-                .disabled(running != nil)
+                // Remote SQLite is read-only for now.
+                .disabled(running != nil || connection.remote != nil)
                 Button("Help", systemImage: "questionmark.circle") { showHelp.toggle() }
                     .keyboardShortcut("/")
                     .popover(isPresented: $showHelp, arrowEdge: .bottom) {

@@ -30,7 +30,7 @@ struct DBClientApp: App {
             CommandGroup(replacing: .newItem) {
                 Button("Open Database…") { model.chooseDatabase() }
                     .keyboardShortcut("o")
-                Button("New Server Connection…") { model.draft = ServerDraft() }
+                Button("Add Database…") { model.draft = ConnectionDraft() }
                     .keyboardShortcut("n")
                 Button("Refresh") { model.reload() }
                     .keyboardShortcut("r")
@@ -88,7 +88,7 @@ struct RootView: View {
         } message: {
             Text(model.failure ?? "")
         }
-        .sheet(item: $model.draft) { ServerForm(draft: $0) }
+        .sheet(item: $model.draft) { AddDatabaseSheet(draft: $0).environment(model) }
         .task { await model.start() }
     }
 }
