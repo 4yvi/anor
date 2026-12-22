@@ -73,6 +73,29 @@ public actor PostgresDriver: DatabaseDriver {
         }
     }
 
+    public func apply(_ statements: [String]) async throws {
+        guard writable else { throw DatabaseError(message: "Writes are off for this connection.") }
+        // A connection of its own: nothing else can slip into the transaction, and a lost one is not reopened,
+        // which would run the remaining statements outside it.
+        let worker = PostgresDriver(settings: settings, password: password, writable: true, login: login)
+        let (session, channel) = try await worker.session()
+        func run(_ sql: String) async throws -> ResultSet {
+            try await session.query(sql, limit: 1, id: UUID(), on: channel)
+        }
+        do {
+            _ = try await run("BEGIN")
+            for statement in statements {
+                guard try await run(statement).changedRows == 1 else { throw TableEdit.rowMismatch }
+            }
+            _ = try await run("COMMIT")
+        } catch {
+            _ = try? await run("ROLLBACK")
+            await worker.close()
+            throw error
+        }
+        await worker.close()
+    }
+
     public func rows(of table: TableInfo, limit: Int) async throws -> ResultSet {
         let name = table.sqlName ?? SQLiteDriver.quote(table.name)
         // One row more than shown tells whether the table was cut.

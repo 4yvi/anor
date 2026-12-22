@@ -1,3 +1,4 @@
+import AppKit
 import DBCore
 import SwiftUI
 
@@ -184,11 +185,71 @@ struct TableScreen: View {
     @State private var result: ResultSet?
     @State private var failure: String?
     @State private var duration: Duration?
+    @State private var edits: CellEdits = [:]
+    @State private var review: Review?
+
+    private struct Review: Identifiable {
+        let id = UUID()
+        let statements: [String]
+    }
 
     var body: some View {
         if let connection = model.connection, let table = model.table {
             content(connection, table)
                 .task(id: "\(connection.id) \(table.hashValue) \(model.generation)") { await load(connection, table) }
+                // Unsaved values must not survive into a read-only view.
+                .onChange(of: model.writable.contains(connection.id)) { edits = [:] }
+                .sheet(item: $review) { review in
+                    ReviewSheet(connection: connection, statements: review.statements) {
+                        try await model.driver(for: connection).apply(review.statements)
+                        edits = [:]
+                        model.reload()
+                    }
+                }
+        }
+    }
+
+    private func canWrite(_ connection: ConnectionInfo) -> Bool {
+        model.writable.contains(connection.id) && connection.remote == nil
+    }
+
+    /// Below the grid while writes are on: what can be done, or what is waiting to be saved.
+    @ViewBuilder
+    private func editingBar(_ connection: ConnectionInfo, _ table: TableInfo, _ result: ResultSet) -> some View {
+        if canWrite(connection) {
+            HStack(spacing: 10) {
+                if let obstacle = TableEdit.obstacle(table: table, result: result) {
+                    Text(obstacle)
+                } else if edits.isEmpty {
+                    Text("Double-click a cell to edit, right-click for NULL.")
+                } else {
+                    Text(edits.count == 1 ? "1 unsaved change" : "\(edits.count) unsaved changes")
+                        .foregroundStyle(.yellow)
+                }
+                Spacer()
+                if !edits.isEmpty {
+                    Button("Discard") { endTyping(); edits = [:] }
+                    Button("Review SQL…") { startReview(connection, table, result) }
+                        .buttonStyle(.glassProminent)
+                        .keyboardShortcut("s")
+                }
+            }
+            .font(.callout)
+            .foregroundStyle(.secondary)
+        }
+    }
+
+    /// A value still being typed counts too.
+    private func endTyping() { NSApp.keyWindow?.makeFirstResponder(nil) }
+
+    private func startReview(_ connection: ConnectionInfo, _ table: TableInfo, _ result: ResultSet) {
+        endTyping()
+        do {
+            let statements = try TableEdit.statements(table: table, result: result, edits: edits,
+                                                      engine: connection.engine)
+            if !statements.isEmpty { review = Review(statements: statements) }
+        } catch {
+            model.failure = error.localizedDescription
         }
     }
 
@@ -199,6 +260,9 @@ struct TableScreen: View {
                     model.screen = .database
                 }
                 if let result { ExportMenu(result: result, name: table.name) }
+                if connection.engine == .sqlite || connection.engine == .postgres {
+                    WritesButton(connection: connection)
+                }
                 Button("Columns", systemImage: "sidebar.trailing") { withAnimation { showInspector.toggle() } }
             }
             HStack(spacing: 14) {
@@ -211,7 +275,10 @@ struct TableScreen: View {
                     }
                     Card(title: "Data", detail: result.map(rowsText)) {
                         if let result {
-                            ResultGrid(result: result)
+                            let editable = canWrite(connection)
+                                && TableEdit.obstacle(table: table, result: result) == nil
+                            ResultGrid(result: result, edits: editable ? $edits : nil)
+                            editingBar(connection, table, result)
                         } else if let failure {
                             ContentUnavailableView("Cannot read", systemImage: "exclamationmark.triangle",
                                                    description: Text(failure))
@@ -252,6 +319,8 @@ struct TableScreen: View {
         result = nil
         failure = nil
         duration = nil
+        edits = [:]
+        review = nil
         do {
             let driver = try await model.driver(for: connection)
             let start = ContinuousClock.now
@@ -259,6 +328,14 @@ struct TableScreen: View {
             guard !Task.isCancelled else { return }
             duration = ContinuousClock.now - start
             result = data
+            // For screenshots: `--edit` fills in two changes, `--review` opens them.
+            let flags = CommandLine.arguments
+            if flags.contains("--demo"), flags.contains("--edit"), data.rows.count > 3 {
+                if !canWrite(connection) { model.setWritable(true, for: connection) }
+                try? await Task.sleep(for: .milliseconds(500))
+                edits = [CellRef(row: 1, column: 2): "shipped", CellRef(row: 3, column: 5): String?.none]
+                if flags.contains("--review") { startReview(connection, table, data) }
+            }
         } catch {
             if !Task.isCancelled { failure = error.localizedDescription }
         }
@@ -308,14 +385,8 @@ struct EditorScreen: View {
         return VStack(spacing: 14) {
             ScreenHeader(title: "Console", subtitle: "\(connection.name) · \(language.rawValue)",
                          engine: connection.engine) {
-                let isWritable = model.writable.contains(connection.id)
-                Button(isWritable ? "Writes on" : "Read only", systemImage: isWritable ? "lock.open" : "lock") {
-                    model.setWritable(!isWritable, for: connection)
-                }
-                .tint(isWritable ? .red : nil)
-                .help(isWritable ? "Block changes to this database" : "Allow this console to change the database")
-                // Remote SQLite is read-only for now.
-                .disabled(running != nil || connection.remote != nil)
+                WritesButton(connection: connection)
+                    .disabled(running != nil)
                 Button("Help", systemImage: "questionmark.circle") { showHelp.toggle() }
                     .keyboardShortcut("/")
                     .popover(isPresented: $showHelp, arrowEdge: .bottom) {

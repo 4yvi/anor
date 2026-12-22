@@ -122,6 +122,25 @@ public actor SQLiteDriver: DatabaseDriver {
         }
     }
 
+    public func apply(_ statements: [String]) async throws {
+        // Off by default in SQLite: without it an edit could break references, and cascades would not run.
+        let before = try run("PRAGMA foreign_keys", limit: 1).rows.first?.first.flatMap(\.self) ?? "0"
+        _ = try run("PRAGMA foreign_keys = ON", limit: 0)
+        defer { _ = try? run("PRAGMA foreign_keys = \(before)", limit: 0) }
+        _ = try run("BEGIN IMMEDIATE", limit: 0)
+        do {
+            for statement in statements {
+                _ = try run(statement, limit: 0)
+                // Unlike the total count, this leaves out rows changed by triggers and cascades.
+                guard sqlite3_changes(handle) == 1 else { throw TableEdit.rowMismatch }
+            }
+            _ = try run("COMMIT", limit: 0)
+        } catch {
+            _ = try? run("ROLLBACK", limit: 0)
+            throw error
+        }
+    }
+
     /// Creates tables and fills them in one transaction. Used to build the sample database.
     public func load(_ tables: [(TableInfo, ResultSet)]) throws {
         _ = try run("BEGIN", limit: 0)

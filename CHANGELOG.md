@@ -13,3 +13,4 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - SSH address, port, user, key file and passphrase or password are set in the app.
 - Sidebar filter by database type.
 - The status dot shows only the connection state; production databases are labelled PROD.
+- Cell editing in tables with a primary key: review the SQL, then apply it in one transaction.

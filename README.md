@@ -5,7 +5,7 @@
 
 A free native database client for macOS, written in SwiftUI with Liquid Glass. English | [Русский](README.ru.md)
 
-> Early development. SQLite and PostgreSQL work today, data is read and queried but not yet edited in the grid. The PostgreSQL protocol and authentication code is our own and has not had an independent security review.
+> Early development. SQLite and PostgreSQL work today, cells can be edited in tables with a primary key. The PostgreSQL protocol and authentication code is our own and has not had an independent security review.
 
 ![Database overview](docs/screenshots/database.png)
 
@@ -16,15 +16,20 @@ A free native database client for macOS, written in SwiftUI with Liquid Glass. E
 - Step-by-step "Add database" screen.
 - Overview of tables with row counts and sizes, and a diagram of relationships by foreign keys.
 - Console with syntax highlighting and a short cheat sheet.
+- Cell editing with the SQL shown before it runs, in one transaction.
 - Export to CSV and JSON.
 - Connections are read-only until you turn writes on; production connections are labelled PROD.
 - Passwords are kept in the Keychain. No accounts, no analytics.
 
-Planned: cell editing, autocomplete, MySQL/MariaDB, ClickHouse, MongoDB, Redis.
+Planned: autocomplete, MySQL/MariaDB, ClickHouse, MongoDB, Redis.
 
 | Add a database | Relationships | Console |
 | --- | --- | --- |
 | ![Choose the database](docs/screenshots/add-type.png) | ![Diagram](docs/screenshots/diagram.png) | ![Console](docs/screenshots/editor.png) |
+
+| Edit cells | Review the SQL |
+| --- | --- |
+| ![Edit](docs/screenshots/editing.png) | ![Review](docs/screenshots/review.png) |
 
 Screenshots use invented demo data (`--demo`), which also shows engines that are not supported yet.
 

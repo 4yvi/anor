@@ -76,6 +76,34 @@ struct PostgresServerTests {
         #expect(data.isTruncated)
     }
 
+    @Test func appliesEditsInOneTransaction() async throws {
+        let writer = driver(writable: true)
+        _ = try await writer.query("""
+            DROP TABLE IF EXISTS edited;
+            CREATE TABLE edited (id int PRIMARY KEY, note text, flag boolean, path text);
+            INSERT INTO edited VALUES (1, 'one', true, NULL), (2, 'two', false, NULL);
+            """, limit: 0)
+        let table = try #require(try await writer.tables().first { $0.name == "edited" })
+        let data = try await writer.rows(of: table, limit: 10)
+        let path = #"C:\new 'quoted' \x"#
+        let statements = try TableEdit.statements(
+            table: table, result: data, edits: [CellRef(row: 0, column: 1): String?.none,
+                                                CellRef(row: 0, column: 2): "f",
+                                                CellRef(row: 1, column: 3): path], engine: .postgres)
+        try await writer.apply(statements)
+        let read = "SELECT note, flag, path FROM edited ORDER BY id"
+        #expect(try await writer.query(read, limit: 10).rows == [[nil, "f", nil], ["two", "f", path]])
+
+        // The second statement fails, so the first one must not stay.
+        for bad in ["UPDATE edited SET note = 'y' WHERE id = 99;", "UPDATE edited SET id = 'abc' WHERE id = 2;"] {
+            await #expect(throws: DatabaseError.self) {
+                try await writer.apply(["UPDATE edited SET note = 'x' WHERE id = 1;", bad])
+            }
+        }
+        #expect(try await writer.query(read, limit: 10).rows.first == [nil, "f", nil])
+        await #expect(throws: DatabaseError.self) { try await driver().apply(statements) }
+    }
+
     @Test func cancellingStopsARunningQuery() async throws {
         let slow = driver()
         try await slow.connect()
