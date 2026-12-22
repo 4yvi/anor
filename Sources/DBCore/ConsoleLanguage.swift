@@ -33,8 +33,9 @@ public enum ConsoleLanguage: String, Sendable {
             + "inner outer on as insert into values update set delete create table alter drop index view distinct "
             + "union all case when then else end asc desc count sum avg min max explain with primary key"
         case .mongo:
-            "db find findone insertone insertmany updateone updatemany deleteone deletemany aggregate sort limit "
-            + "skip countdocuments createindex true false null"
+            "db find findone insertone insertmany updateone updatemany deleteone deletemany replaceone aggregate sort "
+            + "limit skip countdocuments distinct getindexes createindex getcollection show collections objectid isodate "
+            + "true false null"
         case .redis:
             "get set del exists expire ttl keys scan type hget hset hgetall lpush rpush lrange sadd smembers zadd "
             + "zrange incr decr mget mset info dbsize ping"
@@ -80,7 +81,11 @@ public enum ConsoleLanguage: String, Sendable {
     public func sample(object: String) -> String {
         switch self {
         case .sql: "SELECT *\nFROM \(object)\nLIMIT 100;"
-        case .mongo: "// first documents\ndb.\(object).find({}).limit(100)"
+        case .mongo:
+            // A name the shell cannot write bare.
+            object.allSatisfy { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "." }
+                ? "// first documents\ndb.\(object).find({}).limit(100)"
+                : "db.getCollection(\"\(object)\").find({}).limit(100)"
         case .redis: "SCAN 0 MATCH \(object.hasPrefix("(") ? "*" : object) COUNT 100"
         }
     }

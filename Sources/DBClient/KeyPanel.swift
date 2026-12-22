@@ -1,11 +1,12 @@
 import DBCore
 import SwiftUI
 
-/// Everything held under the selected key.
+/// Everything held under the selected Redis key, or the selected MongoDB document.
 struct KeyPanel: View {
     @Environment(AppModel.self) private var model
     let connection: ConnectionInfo
     let key: String
+    let table: String
 
     @State private var result: ResultSet?
     @State private var failure: String?
@@ -39,7 +40,7 @@ struct KeyPanel: View {
                     failure = "No values in the demo."
                     return
                 }
-                let found = try await driver.contents(of: key, limit: 1_000)
+                let found = try await driver.contents(of: key, in: table, limit: 1_000)
                 if !Task.isCancelled { result = found }
             } catch {
                 if !Task.isCancelled { failure = error.localizedDescription }

@@ -65,7 +65,7 @@ struct TableScreen: View {
                 if connection.engine.editsRows {
                     WritesButton(connection: connection)
                 }
-                if connection.engine != .redis {
+                if !connection.engine.hasValuePanel {
                     Button("Columns", systemImage: "sidebar.trailing") { withAnimation { showInspector.toggle() } }
                 }
             }
@@ -76,8 +76,8 @@ struct TableScreen: View {
                     if showSearch { searchBar }
                     grid(connection, table)
                 }
-                if connection.engine == .redis {
-                    if let key = selectedKey { KeyPanel(connection: connection, key: key) }
+                if connection.engine.hasValuePanel {
+                    if let key = selectedKey { KeyPanel(connection: connection, key: key, table: table.name) }
                 } else if showInspector {
                     columns(table)
                 }
@@ -396,7 +396,7 @@ struct TableScreen: View {
 
     // MARK: Columns
 
-    /// The key of the one selected row of a Redis group.
+    /// The first cell of the one selected row: a Redis key or a document's `_id`.
     private var selectedKey: String? {
         guard selection.count == 1, let row = selection.first,
               let result, result.rows.indices.contains(row) else { return nil }

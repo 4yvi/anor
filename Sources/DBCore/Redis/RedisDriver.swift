@@ -1,9 +1,9 @@
 import Foundation
 import NIOCore
 
-/// A store that can show everything held under one key.
+/// A store that can show everything held under one key of a group, or one document of a collection.
 public protocol KeyValueDriver: DatabaseDriver {
-    func contents(of key: String, limit: Int) async throws -> ResultSet
+    func contents(of key: String, in table: String, limit: Int) async throws -> ResultSet
 }
 
 /// Redis and Valkey, optionally through an SSH tunnel.
@@ -207,7 +207,7 @@ public actor RedisDriver: KeyValueDriver {
 
     // MARK: One key
 
-    public func contents(of name: String, limit: Int) async throws -> ResultSet {
+    public func contents(of name: String, in table: String = "", limit: Int) async throws -> ResultSet {
         let key = shownKeys[name] ?? Array(name.utf8)
         func result(_ columns: [String], _ rows: [[String?]]) -> ResultSet {
             ResultSet(columns: columns.map { Column($0, "") }, rows: Array(rows.prefix(limit)),

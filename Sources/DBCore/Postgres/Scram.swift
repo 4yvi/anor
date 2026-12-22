@@ -2,7 +2,7 @@ import CommonCrypto
 import CryptoKit
 import Foundation
 
-/// SCRAM-SHA-256 client side (RFC 5802, RFC 7677), without channel binding.
+/// SCRAM-SHA-256 client side (RFC 5802, RFC 7677), without channel binding. Used by PostgreSQL and MongoDB.
 struct Scram {
     private let password: String
     private let nonce: String

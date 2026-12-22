@@ -74,7 +74,7 @@ final class AppModel {
         if arguments.contains("--demo") {
             connections = DemoDriver.connections
         } else if let target = value(after: "--open") {
-            if ["postgres://", "mysql://", "clickhouse://", "redis://"].contains(where: target.hasPrefix) {
+            if ["postgres://", "mysql://", "clickhouse://", "redis://", "mongodb://"].contains(where: target.hasPrefix) {
                 addTemporaryServer(target)
             } else {
                 add(URL(fileURLWithPath: target))
@@ -114,17 +114,19 @@ final class AppModel {
         }
     }
 
-    /// `--open postgres://user@host:port/database`, or `mysql://`, `clickhouse://`, `redis://host:port/0`; the password
-    /// comes from `PGPASSWORD`, `MYSQL_PWD`, `CLICKHOUSE_PASSWORD` or `REDISCLI_AUTH`. Nothing is stored.
+    /// `--open postgres://user@host:port/database`, or `mysql://`, `clickhouse://`, `redis://host:port/0`, `mongodb://`; the password
+    /// comes from `PGPASSWORD`, `MYSQL_PWD`, `CLICKHOUSE_PASSWORD`,
+    /// `REDISCLI_AUTH` or `MONGODB_PASSWORD`. Nothing is stored.
     private func addTemporaryServer(_ address: String) {
         guard let url = URLComponents(string: address), let host = url.host else { return }
         let engine: Engine = switch url.scheme {
         case "mysql": .mysql
         case "clickhouse": .clickhouse
         case "redis": .redis
+        case "mongodb": .mongodb
         default: .postgres
         }
-        guard url.user != nil || engine == .redis else { return }
+        guard url.user != nil || engine.hasValuePanel else { return }
         let server = ServerSettings(host: host, port: url.port ?? AddDatabaseSheet.port(for: engine),
                                     database: String(url.path.dropFirst()), user: url.user ?? "", tls: .off)
         let info = ConnectionInfo(name: engine == .redis ? host : server.database, engine: engine,
@@ -134,6 +136,7 @@ final class AppModel {
         case .mysql: MySQLDriver(settings: server, password: environment["MYSQL_PWD"] ?? "")
         case .clickhouse: ClickHouseDriver(settings: server, password: environment["CLICKHOUSE_PASSWORD"] ?? "")
         case .redis: RedisDriver(settings: server, password: environment["REDISCLI_AUTH"] ?? "")
+        case .mongodb: MongoDriver(settings: server, password: environment["MONGODB_PASSWORD"] ?? "")
         default: PostgresDriver(settings: server, password: environment["PGPASSWORD"] ?? "")
         }
         drivers[info.id] = Task { driver }
@@ -263,6 +266,10 @@ final class AppModel {
                 let redis = RedisDriver(settings: server, password: form.password, login: login)
                 try await redis.connect()
                 driver = redis
+            } else if engine == .mongodb {
+                let mongo = MongoDriver(settings: server, password: form.password, login: login)
+                try await mongo.connect()
+                driver = mongo
             } else {
                 let postgres = PostgresDriver(settings: server, password: form.password, login: login)
                 try await postgres.connect()
@@ -358,6 +365,14 @@ final class AppModel {
             }
             if target.engine == .redis, let server = target.server {
                 let driver = RedisDriver(
+                    settings: server, password: Keychain.password(for: target.id), writable: allowWrites,
+                    login: SSHLogin(options: server.ssh,
+                                    secret: Keychain.password(for: target.id, suffix: Keychain.sshSuffix)))
+                try await driver.connect()
+                return driver
+            }
+            if target.engine == .mongodb, let server = target.server {
+                let driver = MongoDriver(
                     settings: server, password: Keychain.password(for: target.id), writable: allowWrites,
                     login: SSHLogin(options: server.ssh,
                                     secret: Keychain.password(for: target.id, suffix: Keychain.sshSuffix)))

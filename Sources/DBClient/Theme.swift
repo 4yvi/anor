@@ -26,6 +26,9 @@ extension Engine {
     /// Whether cells can be edited in the grid.
     var editsRows: Bool { self == .sqlite || self == .postgres || self == .mysql }
 
+    /// Selecting a row shows all of it beside the grid.
+    var hasValuePanel: Bool { self == .redis || self == .mongodb }
+
     var rowsTitle: String {
         switch self {
         case .mongodb: "Documents"

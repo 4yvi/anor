@@ -31,3 +31,4 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - MySQL and MariaDB: browsing, editing, DDL, sizes and the console, directly or over SSH.
 - ClickHouse: browsing, DDL, sizes and the console over HTTP or HTTPS, directly or over SSH.
 - Redis: key groups, a value view for the selected key, and the console, directly, over TLS or over SSH.
+- MongoDB: collections, documents, a view of the selected document and a `mongosh`-style console, directly, over TLS or over SSH.
