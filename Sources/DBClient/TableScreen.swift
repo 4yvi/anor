@@ -14,6 +14,7 @@ struct TableScreen: View {
     @State private var definition: Definition?
     @State private var search = GridSearch()
     @State private var showSearch = CommandLine.arguments.contains("--find")
+    @FocusState private var searchFocused: Bool
     /// The match the arrows stand on.
     @State private var match = 0
 
@@ -190,7 +191,7 @@ struct TableScreen: View {
             separator
             rowTools(connection, table)
             separator
-            iconButton("Find in data (⌘F)", "magnifyingglass", isActive: showSearch) { showSearch.toggle() }
+            iconButton("Find in data (⌘F)", "magnifyingglass", isActive: showSearch) { toggleSearch() }
                 .keyboardShortcut("f")
             if ConsoleLanguage(connection.engine) == .sql {
                 Button("DDL") { showDefinition(connection, table) }
@@ -250,6 +251,15 @@ struct TableScreen: View {
         }
     }
 
+    /// Opens the search bar ready to type. ⌘F with the bar open and the cursor elsewhere returns to it.
+    private func toggleSearch() {
+        if showSearch && !searchFocused {
+            searchFocused = true
+        } else {
+            showSearch.toggle()
+        }
+    }
+
     private var separator: some View { Divider().frame(height: 16).padding(.horizontal, 6) }
 
     private func tool(_ title: String, _ symbol: String, isOn: Bool,
@@ -278,7 +288,9 @@ struct TableScreen: View {
     private var searchBar: some View {
         let found = result.map(matches) ?? []
         return HStack(spacing: 8) {
-            SearchField(prompt: "Find in the loaded rows", text: $search.text) {}
+            SearchField(prompt: "Find in the loaded rows", text: $search.text, focused: $searchFocused) {}
+                // The bar has just appeared: the cursor goes straight into it.
+                .onAppear { searchFocused = true }
                 .frame(width: 260)
                 .onSubmit { step(1, found.count) }
             toggle("Cc", "Match case", $search.matchesCase)
