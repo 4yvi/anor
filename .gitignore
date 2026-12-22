@@ -1,0 +1,8 @@
+.build/
+dist/
+.swiftpm/
+*.xcodeproj
+xcuserdata/
+.DS_Store
+# Local notes of the maintainer, not part of the public project
+CLAUDE.md

@@ -1,0 +1,100 @@
+import DBCore
+import SwiftUI
+
+enum Theme {
+    static let windowGradient = LinearGradient(
+        colors: [Color(red: 0.055, green: 0.055, blue: 0.063), Color(red: 0.027, green: 0.066, blue: 0.078)],
+        startPoint: .top, endPoint: .bottom)
+    static let cardFill = Color.white.opacity(0.04)
+    static let wellFill = Color.black.opacity(0.35)
+    static let online = Color(red: 0.36, green: 0.80, blue: 0.56)
+    static let cardRadius: CGFloat = 20
+}
+
+extension Engine {
+    /// What the engine calls its top-level objects.
+    var objectsTitle: String {
+        switch self {
+        case .mongodb: "Collections"
+        case .redis: "Key groups"
+        default: "Tables"
+        }
+    }
+
+    var rowsTitle: String {
+        switch self {
+        case .mongodb: "Documents"
+        case .redis: "Keys"
+        default: "Rows"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .sqlite: "cylinder.fill"
+        case .postgres: "cylinder.split.1x2.fill"
+        case .mysql: "tablecells.fill"
+        case .clickhouse: "chart.bar.fill"
+        case .mongodb: "leaf.fill"
+        case .redis: "bolt.fill"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .sqlite: .cyan
+        case .postgres: .blue
+        case .mysql: .orange
+        case .clickhouse: .yellow
+        case .mongodb: .green
+        case .redis: .red
+        }
+    }
+}
+
+/// Opaque-enough content card. Glass is reserved for navigation and controls.
+struct Card<Content: View>: View {
+    var title: String?
+    var detail: String?
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let title {
+                HStack(spacing: 8) {
+                    Text(title).font(.headline)
+                    if let detail { Text(detail).foregroundStyle(.secondary) }
+                }
+            }
+            content
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.cardFill, in: .rect(cornerRadius: Theme.cardRadius))
+    }
+}
+
+struct EngineBadge: View {
+    let engine: Engine
+    var size: CGFloat = 26
+
+    var body: some View {
+        Image(systemName: engine.symbol)
+            .font(.system(size: size * 0.48, weight: .semibold))
+            .foregroundStyle(engine.tint)
+            .frame(width: size, height: size)
+            .background(Theme.wellFill, in: .rect(cornerRadius: size * 0.3))
+    }
+}
+
+struct StatusDot: View {
+    let isOnline: Bool
+    var isProduction = false
+
+    var body: some View {
+        Circle()
+            .fill(isProduction ? Color.red : isOnline ? Theme.online : Color.secondary.opacity(0.4))
+            .frame(width: 8, height: 8)
+            .accessibilityLabel(isProduction ? "Production" : isOnline ? "Connected" : "Disconnected")
+    }
+}

@@ -1,0 +1,181 @@
+import Foundation
+import SQLite3
+
+public struct DatabaseError: LocalizedError, Equatable {
+    public let message: String
+    public var errorDescription: String? { message }
+
+    public init(message: String) { self.message = message }
+}
+
+/// SQLite through the system library. Read-only unless asked otherwise.
+public actor SQLiteDriver: DatabaseDriver {
+    /// Only `sqlite3_interrupt` touches the handle outside the actor, and SQLite allows that from any thread.
+    private nonisolated(unsafe) let handle: OpaquePointer
+
+    public init(path: String, writable: Bool = false, create: Bool = false) throws {
+        var pointer: OpaquePointer?
+        var flags = writable || create ? SQLITE_OPEN_READWRITE : SQLITE_OPEN_READONLY
+        if create { flags |= SQLITE_OPEN_CREATE }
+        let status = sqlite3_open_v2(path, &pointer, flags, nil)
+        guard status == SQLITE_OK, let pointer else {
+            let message = pointer.map { String(cString: sqlite3_errmsg($0)) } ?? "Cannot open the database"
+            sqlite3_close_v2(pointer)
+            throw DatabaseError(message: message)
+        }
+        handle = pointer
+        sqlite3_busy_timeout(handle, 3000)
+        // Opening is lazy: read the schema now so that a file that is not a database fails here.
+        guard sqlite3_exec(handle, "SELECT count(*) FROM sqlite_schema", nil, nil, nil) == SQLITE_OK else {
+            let message = String(cString: sqlite3_errmsg(handle))
+            sqlite3_close_v2(handle)
+            throw DatabaseError(message: message)
+        }
+    }
+
+    deinit { sqlite3_close_v2(handle) }
+
+    public static func quote(_ identifier: String) -> String {
+        "\"" + identifier.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+    }
+
+    public func tables() throws -> [TableInfo] {
+        let names = try run("""
+            SELECT name FROM sqlite_schema
+            WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'
+            ORDER BY name
+            """, limit: .max).rows.compactMap(\.first).compactMap(\.self)
+        // dbstat is optional in SQLite builds; without it sizes stay unknown.
+        let sizes = (try? run("SELECT name, sum(pgsize) FROM dbstat GROUP BY name", limit: .max))?.rows ?? []
+        let byName = Dictionary(sizes.compactMap { row in
+            row[0].flatMap { name in row[1].flatMap(Int.init).map { (name, $0) } }
+        }, uniquingKeysWith: +)
+
+        return try names.map { name in
+            try Task.checkCancellation()
+            let quoted = Self.quote(name)
+            let info = (try? run("PRAGMA table_info(\(quoted))", limit: .max))?.rows ?? []
+            let columns = info.map { Column($0[1] ?? "", ($0[2] ?? "").lowercased(), primaryKey: $0[5] != "0") }
+            let count = (try? run("SELECT count(*) FROM \(quoted)", limit: 1))?.rows.first?.first
+            return TableInfo(name: name, rowCount: count.flatMap(\.self).flatMap(Int.init),
+                             byteSize: byName[name], columns: columns)
+        }
+    }
+
+    public func rows(of table: TableInfo, limit: Int) async throws -> ResultSet {
+        var result = try await query("SELECT * FROM \(Self.quote(table.name))", limit: limit)
+        let keys = Set(table.columns.filter(\.isPrimaryKey).map(\.name))
+        for index in result.columns.indices {
+            result.columns[index].isPrimaryKey = keys.contains(result.columns[index].name)
+        }
+        return result
+    }
+
+    /// Runs every statement and returns the last result that has columns. Cancelling the task interrupts SQLite.
+    public func query(_ text: String, limit: Int) async throws -> ResultSet {
+        try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            return try run(text, limit: limit)
+        } onCancel: {
+            sqlite3_interrupt(handle)
+        }
+    }
+
+    /// Creates tables and fills them in one transaction. Used to build the sample database.
+    public func load(_ tables: [(TableInfo, ResultSet)]) throws {
+        _ = try run("BEGIN", limit: 0)
+        do {
+            for (table, data) in tables {
+                let columns = table.columns.map {
+                    Self.quote($0.name) + " " + $0.type + ($0.isPrimaryKey ? " PRIMARY KEY" : "")
+                }
+                _ = try run("CREATE TABLE \(Self.quote(table.name)) (\(columns.joined(separator: ", ")))", limit: 0)
+                let marks = Array(repeating: "?", count: columns.count).joined(separator: ", ")
+                let insert = try prepare("INSERT INTO \(Self.quote(table.name)) VALUES (\(marks))")
+                defer { sqlite3_finalize(insert) }
+                for row in data.rows {
+                    for (index, value) in row.enumerated() {
+                        if let value {
+                            sqlite3_bind_text(insert, Int32(index + 1), value, -1,
+                                              unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+                        } else {
+                            sqlite3_bind_null(insert, Int32(index + 1))
+                        }
+                    }
+                    guard sqlite3_step(insert) == SQLITE_DONE else { throw lastError() }
+                    sqlite3_reset(insert)
+                }
+            }
+            _ = try run("COMMIT", limit: 0)
+        } catch {
+            _ = try? run("ROLLBACK", limit: 0)
+            throw error
+        }
+    }
+
+    private func lastError() -> DatabaseError { DatabaseError(message: String(cString: sqlite3_errmsg(handle))) }
+
+    private func prepare(_ sql: String) throws -> OpaquePointer {
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
+            throw lastError()
+        }
+        return statement
+    }
+
+    private func run(_ sql: String, limit: Int) throws -> ResultSet {
+        var result = ResultSet(columns: [], rows: [])
+        let before = sqlite3_total_changes(handle)
+        try sql.withCString { start in
+            var next: UnsafePointer<CChar>? = start
+            while let current = next, current.pointee != 0 {
+                var statement: OpaquePointer?
+                guard sqlite3_prepare_v2(handle, current, -1, &statement, &next) == SQLITE_OK else { throw lastError() }
+                // Trailing whitespace or a comment prepares to nothing.
+                guard let statement else { continue }
+                defer { sqlite3_finalize(statement) }
+                if let rows = try step(statement, limit: limit) { result = rows }
+            }
+        }
+        result.changedRows = Int(sqlite3_total_changes(handle) - before)
+        return result
+    }
+
+    private func step(_ statement: OpaquePointer, limit: Int) throws -> ResultSet? {
+        let count = sqlite3_column_count(statement)
+        var result = ResultSet(columns: (0..<count).map { index in
+            Column(sqlite3_column_name(statement, index).map { String(cString: $0) } ?? "",
+                   sqlite3_column_decltype(statement, index).map { String(cString: $0).lowercased() } ?? "")
+        }, rows: [])
+
+        while true {
+            switch sqlite3_step(statement) {
+            case SQLITE_ROW:
+                // A statement that writes must run to the end even when its rows are not all kept.
+                if result.rows.count >= limit {
+                    result.isTruncated = true
+                    if sqlite3_stmt_readonly(statement) != 0 { return result }
+                    continue
+                }
+                result.rows.append((0..<count).map { value(statement, $0) })
+            case SQLITE_DONE:
+                return count > 0 ? result : nil
+            default:
+                throw lastError()
+            }
+        }
+    }
+
+    private func value(_ statement: OpaquePointer, _ index: Int32) -> String? {
+        switch sqlite3_column_type(statement, index) {
+        case SQLITE_NULL:
+            return nil
+        case SQLITE_BLOB:
+            return "<blob \(sqlite3_column_bytes(statement, index)) bytes>"
+        default:
+            guard let text = sqlite3_column_text(statement, index) else { return "" }
+            let length = Int(sqlite3_column_bytes(statement, index))
+            return String(decoding: UnsafeBufferPointer(start: text, count: length), as: UTF8.self)
+        }
+    }
+}
