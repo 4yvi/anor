@@ -193,14 +193,15 @@ struct CompletionList: View {
 
 struct CheatSheet: View {
     let language: ConsoleLanguage
+    let engine: Engine
     let insert: (String) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(language.rawValue).font(.headline)
+            Text(language == .sql ? "\(engine.rawValue) SQL" : language.rawValue).font(.headline)
             Text("Click a command to add it to the console.").font(.callout).foregroundStyle(.secondary)
                 .padding(.bottom, 6)
-            ForEach(language.cheatSheet) { command in
+            ForEach(language.cheatSheet(for: engine)) { command in
                 Button {
                     insert(command.example)
                 } label: {

@@ -62,7 +62,7 @@ public struct Completion: Equatable, Sendable {
                 all += tables.map { table($0, engine: engine) }
                 // Keywords follow the case the user types in.
                 let lower = !prefix.isEmpty && prefix == prefix.lowercased()
-                all += language.keywords.sorted().map {
+                all += language.keywords(for: engine).sorted().map {
                     let word = lower ? $0 : $0.uppercased()
                     return Item(kind: .keyword, label: word, insert: word, detail: "")
                 }

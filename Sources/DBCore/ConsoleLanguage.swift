@@ -43,6 +43,16 @@ public enum ConsoleLanguage: String, Sendable {
         return Set(list.split(separator: " ").map(String.init))
     }
 
+    /// What completion offers on top of the common words.
+    func keywords(for engine: Engine) -> Set<String> {
+        guard engine == .clickhouse else { return keywords }
+        // No rows to update or a primary key to declare the usual way, and words of its own instead.
+        return keywords.subtracting(["update", "set", "primary", "key"]).union([
+            "final", "prewhere", "sample", "array", "format", "settings", "engine", "optimize", "show", "describe",
+            "uniq", "quantile"
+        ])
+    }
+
     private var pattern: String {
         let string = #"(?<string>'(?:\\.|[^'\\])*'?|"(?:\\.|[^"\\])*"?)"#
         let number = #"(?<number>\b\d+(?:\.\d+)?\b)"#
@@ -90,8 +100,21 @@ public enum ConsoleLanguage: String, Sendable {
         }
     }
 
-    public var cheatSheet: [Command] {
-        let pairs: [(String, String)] = switch self {
+    private static let clickhouse: [(String, String)] = [
+        ("SELECT * FROM table LIMIT 100;", "Read rows"),
+        ("SELECT * FROM table WHERE column = 'value';", "Filter"),
+        ("SELECT column, count() FROM table GROUP BY column ORDER BY count() DESC;", "Count by group"),
+        ("SELECT toStartOfDay(time_column) AS day, count() FROM table GROUP BY day ORDER BY day;", "Count by day"),
+        ("SELECT * FROM table ORDER BY column LIMIT 1 BY column;", "One row for each value"),
+        ("DESCRIBE TABLE table;", "Columns and their types"),
+        ("INSERT INTO table (column) VALUES ('value');", "Add a row"),
+        ("ALTER TABLE table UPDATE column = 'value' WHERE id = 1;",
+         "Change rows: rewrites data in the background, never without WHERE"),
+        ("DELETE FROM table WHERE id = 1;", "Remove rows, never without WHERE")
+    ]
+
+    public func cheatSheet(for engine: Engine) -> [Command] {
+        let pairs: [(String, String)] = if engine == .clickhouse { Self.clickhouse } else { switch self {
         case .sql: [
             ("SELECT * FROM table LIMIT 100;", "Read rows"),
             ("SELECT * FROM table WHERE column = 'value';", "Filter"),
@@ -118,7 +141,7 @@ public enum ConsoleLanguage: String, Sendable {
             ("TTL key", "Seconds left to live"),
             ("DEL key", "Remove a key")
         ]
-        }
+        } }
         return pairs.map { Command(example: $0.0, summary: $0.1) }
     }
 }

@@ -3,6 +3,14 @@ import Testing
 @testable import DBCore
 
 @Suite struct ClickHouseFormatTests {
+    @Test func hasHintsOfItsOwn() {
+        let examples = ConsoleLanguage.sql.cheatSheet(for: .clickhouse).map(\.example)
+        #expect(examples.contains { $0.hasPrefix("ALTER TABLE table UPDATE") })
+        #expect(!examples.contains { $0.hasPrefix("UPDATE ") })
+        #expect(ConsoleLanguage.sql.keywords(for: .clickhouse).contains("prewhere"))
+        #expect(!ConsoleLanguage.sql.keywords(for: .mysql).contains("prewhere"))
+    }
+
     @Test func readsTabSeparatedValues() {
         #expect(ClickHouseDriver.fields("a\\tb\\\\c\t\\N\t\\\\N\t\t[1,2]") == ["a\tb\\c", nil, "\\N", "", "[1,2]"])
     }

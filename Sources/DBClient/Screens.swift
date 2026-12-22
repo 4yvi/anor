@@ -309,7 +309,7 @@ struct ConsoleView: View {
                         Button("Help", systemImage: "questionmark.circle") { showHelp.toggle() }
                             .keyboardShortcut("/")
                             .popover(isPresented: $showHelp, arrowEdge: .bottom) {
-                                CheatSheet(language: language) { example in
+                                CheatSheet(language: language, engine: connection.engine) { example in
                                     text(tab, connection).wrappedValue += "\n" + example
                                     showHelp = false
                                 }

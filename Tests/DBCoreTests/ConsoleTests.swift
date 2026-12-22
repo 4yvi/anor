@@ -23,7 +23,7 @@ private func words(_ language: ConsoleLanguage, _ text: String) -> [String] {
 
 @Test func everyLanguageHasHelpAndSample() {
     for language in [ConsoleLanguage.sql, .mongo, .redis] {
-        #expect(!language.cheatSheet.isEmpty)
+        #expect(!language.cheatSheet(for: .sqlite).isEmpty)
         #expect(!language.tokens(in: language.sample(object: "orders")).isEmpty)
     }
 }
