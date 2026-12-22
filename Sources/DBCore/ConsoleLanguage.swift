@@ -43,14 +43,23 @@ public enum ConsoleLanguage: String, Sendable {
         return Set(list.split(separator: " ").map(String.init))
     }
 
-    /// What completion offers on top of the common words.
+    /// What completion offers for this database: the common words and its own.
     func keywords(for engine: Engine) -> Set<String> {
-        guard engine == .clickhouse else { return keywords }
-        // No rows to update or a primary key to declare the usual way, and words of its own instead.
-        return keywords.subtracting(["update", "set", "primary", "key"]).union([
-            "final", "prewhere", "sample", "array", "format", "settings", "engine", "optimize", "show", "describe",
-            "uniq", "quantile"
-        ])
+        guard self == .sql else { return keywords }
+        var words = keywords
+        let own: [String]
+        switch engine {
+        case .postgres: own = ["ilike", "returning", "conflict", "do", "nothing", "analyze", "using"]
+        case .mysql: own = ["show", "describe", "tables", "duplicate", "key", "replace", "analyze"]
+        case .sqlite: own = ["pragma", "conflict", "do", "nothing", "returning", "query", "plan"]
+        case .clickhouse:
+            // No rows to update or a primary key to declare the usual way.
+            words.subtract(["update", "set", "primary", "key"])
+            own = ["final", "prewhere", "sample", "array", "format", "settings", "engine", "optimize", "show",
+                   "describe", "uniq", "quantile"]
+        case .mongodb, .redis: own = []
+        }
+        return words.union(own)
     }
 
     private var pattern: String {
@@ -113,35 +122,76 @@ public enum ConsoleLanguage: String, Sendable {
         ("DELETE FROM table WHERE id = 1;", "Remove rows, never without WHERE")
     ]
 
+    private static let reading: [(String, String)] = [
+        ("SELECT * FROM table LIMIT 100;", "Read rows"),
+        ("SELECT * FROM table WHERE column = 'value';", "Filter"),
+        ("SELECT column, COUNT(*) FROM table GROUP BY column;", "Count by group"),
+        ("SELECT * FROM a JOIN b ON b.a_id = a.id;", "Join tables")
+    ]
+
+    private static let writing: [(String, String)] = [
+        ("INSERT INTO table (column) VALUES ('value');", "Add a row"),
+        ("UPDATE table SET column = 'value' WHERE id = 1;", "Change rows, never without WHERE"),
+        ("DELETE FROM table WHERE id = 1;", "Remove rows, never without WHERE")
+    ]
+
+    private static let postgres: [(String, String)] = [
+        ("SELECT * FROM table WHERE column ILIKE '%part%';", "Search ignoring case"),
+        ("SELECT date_trunc('day', time_column) AS day, COUNT(*) FROM table GROUP BY day ORDER BY day;",
+         "Count by day"),
+        ("SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'table';",
+         "Columns and their types"),
+        ("EXPLAIN ANALYZE SELECT * FROM table;", "How a query runs"),
+        ("INSERT INTO table (column) VALUES ('value') ON CONFLICT DO NOTHING RETURNING *;",
+         "Add a row unless it exists, and show it")
+    ]
+
+    private static let mysql: [(String, String)] = [
+        ("SHOW TABLES;", "Tables of the database"),
+        ("DESCRIBE table;", "Columns and their types"),
+        ("SELECT DATE(time_column) AS day, COUNT(*) FROM table GROUP BY day ORDER BY day;", "Count by day"),
+        ("EXPLAIN SELECT * FROM table;", "How a query runs"),
+        ("INSERT INTO table (column) VALUES ('value') ON DUPLICATE KEY UPDATE column = 'value';",
+         "Add a row or change the one that exists")
+    ]
+
+    private static let sqlite: [(String, String)] = [
+        ("SELECT name FROM sqlite_schema WHERE type = 'table';", "Tables of the database"),
+        ("PRAGMA table_info(table);", "Columns and their types"),
+        ("SELECT date(time_column) AS day, COUNT(*) FROM table GROUP BY day ORDER BY day;", "Count by day"),
+        ("EXPLAIN QUERY PLAN SELECT * FROM table;", "How a query runs"),
+        ("INSERT INTO table (column) VALUES ('value') ON CONFLICT DO NOTHING;", "Add a row unless it exists")
+    ]
+
+    private static let mongoCommands: [(String, String)] = [
+        ("db.collection.find({}).limit(100)", "Read documents"),
+        ("db.collection.find({ price: { $gt: 10 } })", "Filter"),
+        ("db.collection.countDocuments({})", "Count"),
+        ("db.collection.insertOne({ name: \"value\" })", "Add a document"),
+        ("db.collection.updateOne({ _id: 1 }, { $set: { name: \"value\" } })", "Change one document"),
+        ("db.collection.deleteOne({ _id: 1 })", "Remove one document")
+    ]
+
+    private static let redisCommands: [(String, String)] = [
+        ("SCAN 0 MATCH prefix:* COUNT 100", "List keys without blocking the server"),
+        ("TYPE key", "Kind of value"),
+        ("GET key", "Read a string"),
+        ("HGETALL key", "Read a hash"),
+        ("SET key value EX 60", "Write with a lifetime in seconds"),
+        ("TTL key", "Seconds left to live"),
+        ("DEL key", "Remove a key")
+    ]
+
+    /// The commands of this very database, the ones that read first.
     public func cheatSheet(for engine: Engine) -> [Command] {
-        let pairs: [(String, String)] = if engine == .clickhouse { Self.clickhouse } else { switch self {
-        case .sql: [
-            ("SELECT * FROM table LIMIT 100;", "Read rows"),
-            ("SELECT * FROM table WHERE column = 'value';", "Filter"),
-            ("SELECT column, COUNT(*) FROM table GROUP BY column;", "Count by group"),
-            ("SELECT * FROM a JOIN b ON b.a_id = a.id;", "Join tables"),
-            ("INSERT INTO table (column) VALUES ('value');", "Add a row"),
-            ("UPDATE table SET column = 'value' WHERE id = 1;", "Change rows, never without WHERE"),
-            ("DELETE FROM table WHERE id = 1;", "Remove rows, never without WHERE")
-        ]
-        case .mongo: [
-            ("db.collection.find({}).limit(100)", "Read documents"),
-            ("db.collection.find({ price: { $gt: 10 } })", "Filter"),
-            ("db.collection.countDocuments({})", "Count"),
-            ("db.collection.insertOne({ name: \"value\" })", "Add a document"),
-            ("db.collection.updateOne({ _id: 1 }, { $set: { name: \"value\" } })", "Change one document"),
-            ("db.collection.deleteOne({ _id: 1 })", "Remove one document")
-        ]
-        case .redis: [
-            ("SCAN 0 MATCH prefix:* COUNT 100", "List keys without blocking the server"),
-            ("TYPE key", "Kind of value"),
-            ("GET key", "Read a string"),
-            ("HGETALL key", "Read a hash"),
-            ("SET key value EX 60", "Write with a lifetime in seconds"),
-            ("TTL key", "Seconds left to live"),
-            ("DEL key", "Remove a key")
-        ]
-        } }
+        let pairs: [(String, String)] = switch engine {
+        case .postgres: Self.reading + Self.postgres + Self.writing
+        case .mysql: Self.reading + Self.mysql + Self.writing
+        case .sqlite: Self.reading + Self.sqlite + Self.writing
+        case .clickhouse: Self.clickhouse
+        case .mongodb: Self.mongoCommands
+        case .redis: Self.redisCommands
+        }
         return pairs.map { Command(example: $0.0, summary: $0.1) }
     }
 }

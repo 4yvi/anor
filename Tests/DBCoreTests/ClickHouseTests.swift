@@ -8,6 +8,9 @@ import Testing
         #expect(examples.contains { $0.hasPrefix("ALTER TABLE table UPDATE") })
         #expect(!examples.contains { $0.hasPrefix("UPDATE ") })
         #expect(ConsoleLanguage.sql.keywords(for: .clickhouse).contains("prewhere"))
+        #expect(ConsoleLanguage.sql.cheatSheet(for: .sqlite).contains { $0.example.hasPrefix("PRAGMA") })
+        #expect(ConsoleLanguage.sql.cheatSheet(for: .mysql).contains { $0.example == "SHOW TABLES;" })
+        #expect(!ConsoleLanguage.sql.cheatSheet(for: .postgres).contains { $0.example == "SHOW TABLES;" })
         #expect(!ConsoleLanguage.sql.keywords(for: .mysql).contains("prewhere"))
     }
 

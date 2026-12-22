@@ -32,5 +32,5 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - ClickHouse: browsing, DDL, sizes and the console over HTTP or HTTPS, directly or over SSH.
 - Redis: key groups, a value view for the selected key, and the console, directly, over TLS or over SSH.
 - MongoDB: collections, documents, a view of the selected document and a `mongosh`-style console, directly, over TLS or over SSH.
-- ClickHouse has its own console hints instead of the general SQL ones.
+- Console hints and suggested words depend on the database: PostgreSQL, MySQL, SQLite and ClickHouse each have their own.
 - Security: MySQL refuses data sent in clear before encryption starts; PostgreSQL refuses a server that skips its proof; with a chosen SSH key its passphrase is never offered as a password; MongoDB refuses a sign-in challenge that is too weak.

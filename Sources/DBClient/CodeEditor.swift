@@ -197,6 +197,10 @@ struct CheatSheet: View {
     let insert: (String) -> Void
 
     var body: some View {
+        ScrollView { list }.frame(width: 460, height: 520)
+    }
+
+    private var list: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(language == .sql ? "\(engine.rawValue) SQL" : language.rawValue).font(.headline)
             Text("Click a command to add it to the console.").font(.callout).foregroundStyle(.secondary)
@@ -217,6 +221,6 @@ struct CheatSheet: View {
             }
         }
         .padding(16)
-        .frame(width: 460)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
