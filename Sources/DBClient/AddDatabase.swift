@@ -53,6 +53,7 @@ struct AddDatabaseSheet: View {
     static func port(for engine: Engine, encrypted: Bool = false) -> Int {
         switch engine {
         case .mysql: 3306
+        case .redis: 6379
         case .clickhouse: encrypted ? 8443 : 8123
         default: 5432
         }
@@ -107,7 +108,7 @@ struct AddDatabaseSheet: View {
     private var typeStep: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 12) {
             ForEach(Engine.allCases, id: \.self) { engine in
-                let isReady = [.sqlite, .postgres, .mysql, .clickhouse].contains(engine)
+                let isReady = [.sqlite, .postgres, .mysql, .clickhouse, .redis].contains(engine)
                 choice(isSelected: draft.engine == engine) {
                     draft.engine = engine
                     draft.server.port = Self.port(for: engine)
@@ -227,8 +228,10 @@ struct AddDatabaseSheet: View {
                     TextField("Port", value: $draft.server.port, format: .number.grouping(.never))
                     TextField("Database", text: $draft.server.database,
                               prompt: Text(draft.engine == .mysql ? "required"
-                                  : draft.engine == .clickhouse ? "default" : "same as user"))
-                    TextField("User", text: $draft.server.user)
+                                  : draft.engine == .clickhouse ? "default"
+                                  : draft.engine == .redis ? "0" : "same as user"))
+                    TextField("User", text: $draft.server.user,
+                              prompt: Text(draft.engine == .redis ? "optional" : ""))
                     SecureField("Password", text: $draft.password, prompt: Text("stored in Keychain"))
                     Picker("Encryption", selection: $draft.server.tls) {
                         ForEach(TLSMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
@@ -277,7 +280,7 @@ struct AddDatabaseSheet: View {
                 && (draft.ssh.port.map { (1...65_535).contains($0) } ?? true)
         case .details:
             isSQLite ? !draft.path.isEmpty
-                : !draft.server.host.isEmpty && !draft.server.user.isEmpty && (1...65_535).contains(draft.server.port)
+                : !draft.server.host.isEmpty && (!draft.server.user.isEmpty || draft.engine == .redis) && (1...65_535).contains(draft.server.port)
                     && (draft.engine != .mysql || !draft.server.database.trimmingCharacters(in: .whitespaces).isEmpty)
         }
     }

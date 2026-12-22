@@ -113,9 +113,13 @@ struct DatabaseScreen: View {
                     StatCard(title: engine.rowsTitle,
                              value: isWaiting ? nil : (tables.contains(where: \.isEstimate) ? "~" : "")
                                  + tables.compactMap(\.rowCount).reduce(0, +).formatted(), symbol: "number")
-                    StatCard(title: "Size", value: isWaiting ? nil : sizes.isEmpty ? "—" : byteText(sizes.reduce(0, +)),
-                             symbol: "internaldrive",
-                             detail: sizes.isEmpty ? nil : "data \(byteText(data)) · indexes \(byteText(indexes))")
+                    // Redis would have to be asked about every key to add up a size.
+                    if engine != .redis {
+                        StatCard(title: "Size",
+                                 value: isWaiting ? nil : sizes.isEmpty ? "—" : byteText(sizes.reduce(0, +)),
+                                 symbol: "internaldrive",
+                                 detail: sizes.isEmpty ? nil : "data \(byteText(data)) · indexes \(byteText(indexes))")
+                    }
                 }
                 Card {
                     // The diagram always shows the whole schema: links would be lost with hidden tables.
@@ -159,11 +163,16 @@ struct DatabaseScreen: View {
                     sortHeader("Name", .name)
                     Spacer()
                     sortHeader(engine.rowsTitle, .rows).frame(width: 110, alignment: .trailing)
-                    sortHeader(engine == .redis || engine == .mongodb ? "Fields" : "Columns", .columns)
-                        .frame(width: 90, alignment: .trailing)
-                    sortHeader("Data", .data).frame(width: 90, alignment: .trailing)
-                    sortHeader("Indexes", .indexes).frame(width: 90, alignment: .trailing)
-                    sortHeader("Total", .size).frame(width: 90, alignment: .trailing)
+                    // Every Redis group shows the same columns, so counting them says nothing.
+                    if engine != .redis {
+                        sortHeader(engine == .mongodb ? "Fields" : "Columns", .columns)
+                            .frame(width: 90, alignment: .trailing)
+                    }
+                    if engine != .redis {
+                        sortHeader("Data", .data).frame(width: 90, alignment: .trailing)
+                        sortHeader("Indexes", .indexes).frame(width: 90, alignment: .trailing)
+                        sortHeader("Total", .size).frame(width: 90, alignment: .trailing)
+                    }
                 }
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
@@ -224,10 +233,15 @@ struct DatabaseScreen: View {
                     .frame(width: 120, alignment: .trailing)
                     .accessibilityHidden(true)
                 Text(countText(table)).frame(width: 110, alignment: .trailing)
-                Text(table.columns.count.formatted()).foregroundStyle(.secondary).frame(width: 90, alignment: .trailing)
-                sizeText(table.byteSize)
-                sizeText(table.indexByteSize)
-                sizeText(table.totalByteSize)
+                if engine != .redis {
+                    Text(table.columns.count.formatted()).foregroundStyle(.secondary)
+                        .frame(width: 90, alignment: .trailing)
+                }
+                if engine != .redis {
+                    sizeText(table.byteSize)
+                    sizeText(table.indexByteSize)
+                    sizeText(table.totalByteSize)
+                }
             }
             .monospacedDigit()
             .padding(10)

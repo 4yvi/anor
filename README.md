@@ -7,7 +7,7 @@
 
 A free native database client for macOS, written in SwiftUI with Liquid Glass. English | [Русский](README.ru.md)
 
-> Early development. SQLite, PostgreSQL, MySQL, MariaDB and ClickHouse work today, cells can be edited in tables with a primary key. The PostgreSQL and MySQL protocol and authentication code is our own and has not had an independent security review.
+> Early development. SQLite, PostgreSQL, MySQL, MariaDB, ClickHouse and Redis work today, cells can be edited in tables with a primary key. The PostgreSQL and MySQL protocol and authentication code is our own and has not had an independent security review.
 
 ![Database overview](docs/screenshots/database.png)
 
@@ -17,6 +17,7 @@ A free native database client for macOS, written in SwiftUI with Liquid Glass. E
 - **PostgreSQL**: directly or through an SSH tunnel, SCRAM-SHA-256, TLS with certificate verification.
 - **MySQL and MariaDB**: directly or through an SSH tunnel, `caching_sha2_password` and `mysql_native_password`, TLS with certificate verification. Editing needs a transactional engine such as InnoDB: MyISAM cannot undo a failed save.
 - **ClickHouse**: over HTTP or HTTPS, directly or through an SSH tunnel. Browsing, DDL, sizes and the console; rows are not editable. Read-only sends `readonly=2`, which stops everyday writes but not every one (`CREATE … SETTINGS readonly = 0` gets through), so use an account with limited rights.
+- **Redis** (and Valkey-compatible servers): keys grouped by the part before the first colon, with type, TTL, size and a preview; select a key to see all of it. The console runs commands; with writes off only commands known to read are sent. Directly, over TLS or through an SSH tunnel.
 - Step-by-step "Add database" screen.
 - Overview of tables with row counts and sizes, and a diagram of relationships by foreign keys.
 - Console with syntax highlighting and a short cheat sheet.
@@ -27,7 +28,7 @@ A free native database client for macOS, written in SwiftUI with Liquid Glass. E
 - Autocomplete in the SQL console: keywords, tables, columns and aliases. Esc asks for suggestions, ↑↓ choose, ⇥ or ↩ insert.
 - Passwords are kept in the Keychain. No accounts, no analytics.
 
-Planned: MongoDB, Redis.
+Planned: MongoDB.
 
 | Add a database | Relationships | Console |
 | --- | --- | --- |

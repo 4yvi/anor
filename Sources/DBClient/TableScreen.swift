@@ -62,10 +62,12 @@ struct TableScreen: View {
                     ExportMenu(result: result, name: table.name,
                                table: ConsoleLanguage(connection.engine) == .sql ? (table, connection.engine) : nil)
                 }
-                if [.sqlite, .postgres, .mysql].contains(connection.engine) {
+                if connection.engine.editsRows {
                     WritesButton(connection: connection)
                 }
-                Button("Columns", systemImage: "sidebar.trailing") { withAnimation { showInspector.toggle() } }
+                if connection.engine != .redis {
+                    Button("Columns", systemImage: "sidebar.trailing") { withAnimation { showInspector.toggle() } }
+                }
             }
             tabs(connection)
             HStack(spacing: 14) {
@@ -74,7 +76,11 @@ struct TableScreen: View {
                     if showSearch { searchBar }
                     grid(connection, table)
                 }
-                if showInspector { columns(table) }
+                if connection.engine == .redis {
+                    if let key = selectedKey { KeyPanel(connection: connection, key: key) }
+                } else if showInspector {
+                    columns(table)
+                }
             }
         }
     }
@@ -139,7 +145,9 @@ struct TableScreen: View {
                 offset: page(connection, table).offset, sort: page(connection, table).sort,
                 onSort: { column in
                     // Values being edited belong to the rows on screen.
-                    if changes.isEmpty { setPage(connection, table) { $0.toggleSort(column) } }
+                    // Keys are read one page at a time, so only their names can be put in order.
+                    let canSort = changes.isEmpty && (connection.engine != .redis || column == "key")
+                    if canSort { setPage(connection, table) { $0.toggleSort(column) } }
                 })
             editingBar(connection, table, result)
         } else if let failure {
@@ -188,8 +196,10 @@ struct TableScreen: View {
             .disabled(!changes.isEmpty)
             separator
             iconButton("Read again (⌘R)", "arrow.clockwise", isOn: changes.isEmpty) { model.reload() }
-            separator
-            rowTools(connection, table)
+            if connection.engine.editsRows {
+                separator
+                rowTools(connection, table)
+            }
             separator
             iconButton("Find in data (⌘F)", "magnifyingglass", isActive: showSearch) { toggleSearch() }
                 .keyboardShortcut("f")
@@ -341,7 +351,7 @@ struct TableScreen: View {
     // MARK: Editing
 
     private func canWrite(_ connection: ConnectionInfo) -> Bool {
-        model.writable.contains(connection.id) && connection.remote == nil
+        model.writable.contains(connection.id) && connection.remote == nil && connection.engine.editsRows
     }
 
     /// Below the grid while writes are on: what can be done, or what is waiting to be saved.
@@ -385,6 +395,13 @@ struct TableScreen: View {
     }
 
     // MARK: Columns
+
+    /// The key of the one selected row of a Redis group.
+    private var selectedKey: String? {
+        guard selection.count == 1, let row = selection.first,
+              let result, result.rows.indices.contains(row) else { return nil }
+        return result.rows[row].first ?? nil
+    }
 
     private func columns(_ table: TableInfo) -> some View {
         Card(title: "Columns", detail: "\(table.columns.count)") {

@@ -81,7 +81,7 @@ public enum ConsoleLanguage: String, Sendable {
         switch self {
         case .sql: "SELECT *\nFROM \(object)\nLIMIT 100;"
         case .mongo: "// first documents\ndb.\(object).find({}).limit(100)"
-        case .redis: "SCAN 0 MATCH \(object) COUNT 100"
+        case .redis: "SCAN 0 MATCH \(object.hasPrefix("(") ? "*" : object) COUNT 100"
         }
     }
 

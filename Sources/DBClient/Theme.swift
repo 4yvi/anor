@@ -23,6 +23,9 @@ extension Engine {
         }
     }
 
+    /// Whether cells can be edited in the grid.
+    var editsRows: Bool { self == .sqlite || self == .postgres || self == .mysql }
+
     var rowsTitle: String {
         switch self {
         case .mongodb: "Documents"
@@ -77,7 +80,7 @@ struct Card<Content: View>: View {
         VStack(alignment: .leading, spacing: 12) {
             if let title {
                 HStack(spacing: 8) {
-                    Text(title).font(.headline)
+                    Text(title).font(.headline).lineLimit(1).truncationMode(.middle)
                     if let detail { Text(detail).foregroundStyle(.secondary) }
                 }
             }

@@ -74,7 +74,7 @@ final class AppModel {
         if arguments.contains("--demo") {
             connections = DemoDriver.connections
         } else if let target = value(after: "--open") {
-            if ["postgres://", "mysql://", "clickhouse://"].contains(where: target.hasPrefix) {
+            if ["postgres://", "mysql://", "clickhouse://", "redis://"].contains(where: target.hasPrefix) {
                 addTemporaryServer(target)
             } else {
                 add(URL(fileURLWithPath: target))
@@ -114,20 +114,26 @@ final class AppModel {
         }
     }
 
-    /// `--open postgres://user@host:port/database`, or `mysql://`, `clickhouse://`; the password comes from
-    /// `PGPASSWORD`, `MYSQL_PWD` or `CLICKHOUSE_PASSWORD`. Nothing is stored.
+    /// `--open postgres://user@host:port/database`, or `mysql://`, `clickhouse://`, `redis://host:port/0`; the password
+    /// comes from `PGPASSWORD`, `MYSQL_PWD`, `CLICKHOUSE_PASSWORD` or `REDISCLI_AUTH`. Nothing is stored.
     private func addTemporaryServer(_ address: String) {
-        guard let url = URLComponents(string: address), let host = url.host, let user = url.user else { return }
-        let engine: Engine = url.scheme == "mysql" ? .mysql : url.scheme == "clickhouse" ? .clickhouse : .postgres
-        let port = url.port ?? (engine == .mysql ? 3306 : engine == .clickhouse ? 8123 : 5432)
-        let server = ServerSettings(host: host, port: port, database: String(url.path.dropFirst()), user: user,
-                                    tls: .off)
-        let info = ConnectionInfo(name: server.database, engine: engine,
+        guard let url = URLComponents(string: address), let host = url.host else { return }
+        let engine: Engine = switch url.scheme {
+        case "mysql": .mysql
+        case "clickhouse": .clickhouse
+        case "redis": .redis
+        default: .postgres
+        }
+        guard url.user != nil || engine == .redis else { return }
+        let server = ServerSettings(host: host, port: url.port ?? AddDatabaseSheet.port(for: engine),
+                                    database: String(url.path.dropFirst()), user: url.user ?? "", tls: .off)
+        let info = ConnectionInfo(name: engine == .redis ? host : server.database, engine: engine,
                                   location: "\(host):\(server.port)/\(server.database)", server: server)
         let environment = ProcessInfo.processInfo.environment
         let driver: any DatabaseDriver = switch engine {
         case .mysql: MySQLDriver(settings: server, password: environment["MYSQL_PWD"] ?? "")
         case .clickhouse: ClickHouseDriver(settings: server, password: environment["CLICKHOUSE_PASSWORD"] ?? "")
+        case .redis: RedisDriver(settings: server, password: environment["REDISCLI_AUTH"] ?? "")
         default: PostgresDriver(settings: server, password: environment["PGPASSWORD"] ?? "")
         }
         drivers[info.id] = Task { driver }
@@ -214,7 +220,12 @@ final class AppModel {
         server.host = server.host.trimmingCharacters(in: .whitespaces)
         server.user = server.user.trimmingCharacters(in: .whitespaces)
         server.sshHost = form.overSSH == true ? server.sshHost.trimmingCharacters(in: .whitespaces) : ""
-        if server.database.isEmpty { server.database = form.engine == .clickhouse ? "default" : server.user }
+        if server.database.isEmpty {
+            server.database = form.engine == .clickhouse ? "default" : form.engine == .redis ? "0" : server.user
+        }
+        if form.engine == .redis && Int(server.database) == nil {
+            throw DatabaseError(message: "The Redis database is a number, usually 0.")
+        }
         var ssh = form.ssh
         ssh.user = ssh.user.trimmingCharacters(in: .whitespaces)
         server.ssh = form.overSSH == true ? ssh : nil
@@ -248,12 +259,17 @@ final class AppModel {
                 let clickhouse = ClickHouseDriver(settings: server, password: form.password, login: login)
                 try await clickhouse.connect()
                 driver = clickhouse
+            } else if engine == .redis {
+                let redis = RedisDriver(settings: server, password: form.password, login: login)
+                try await redis.connect()
+                driver = redis
             } else {
                 let postgres = PostgresDriver(settings: server, password: form.password, login: login)
                 try await postgres.connect()
                 driver = postgres
             }
-            info = ConnectionInfo(id: id, name: form.name.isEmpty ? server.database : form.name, engine: engine,
+            info = ConnectionInfo(id: id, name: !form.name.isEmpty ? form.name : engine == .redis ? server.host : server.database,
+                                  engine: engine,
                                   location: "\(server.host):\(server.port)/\(server.database)",
                                   isProduction: form.isProduction, server: server)
         }
@@ -334,6 +350,14 @@ final class AppModel {
             }
             if target.engine == .clickhouse, let server = target.server {
                 let driver = ClickHouseDriver(
+                    settings: server, password: Keychain.password(for: target.id), writable: allowWrites,
+                    login: SSHLogin(options: server.ssh,
+                                    secret: Keychain.password(for: target.id, suffix: Keychain.sshSuffix)))
+                try await driver.connect()
+                return driver
+            }
+            if target.engine == .redis, let server = target.server {
+                let driver = RedisDriver(
                     settings: server, password: Keychain.password(for: target.id), writable: allowWrites,
                     login: SSHLogin(options: server.ssh,
                                     secret: Keychain.password(for: target.id, suffix: Keychain.sshSuffix)))

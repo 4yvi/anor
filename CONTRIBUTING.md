@@ -12,6 +12,7 @@ swift test
 scripts/test-postgres.sh   # also tests PostgreSQL and SSH; needs initdb, pg_ctl and openssl in PATH
 scripts/test-mysql.sh      # MariaDB and MySQL, in Docker
 scripts/test-clickhouse.sh # ClickHouse over HTTP and HTTPS, in Docker
+scripts/test-redis.sh      # Redis with and without TLS, in Docker
 ```
 
 The script starts a throwaway PostgreSQL and an unprivileged `sshd` in a temporary directory.
