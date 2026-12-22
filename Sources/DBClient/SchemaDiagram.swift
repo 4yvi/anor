@@ -122,7 +122,7 @@ struct SchemaDiagram: View {
                 HStack {
                     Text(table.name).font(.headline).lineLimit(1)
                     Spacer()
-                    Text(table.rowCount?.formatted() ?? "?").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    Text(countText(table)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 }
                 .padding(.horizontal, 10)
                 .frame(height: Self.header)

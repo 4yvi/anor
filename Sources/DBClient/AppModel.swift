@@ -24,7 +24,11 @@ final class AppModel {
     /// Console text per connection, so switching databases does not lose it.
     var drafts: [UUID: String] = [:]
 
-    private var drivers: [UUID: any DatabaseDriver] = [:]
+    /// The server connection form, when open.
+    var draft: ServerDraft?
+    /// One attempt per connection, so that two screens asking at once open one driver.
+    private var drivers: [UUID: Task<any DatabaseDriver, any Error>] = [:]
+    private var online: Set<UUID> = []
     private var loading: Task<Void, Never>?
     private let arguments = CommandLine.arguments
     /// `--demo` shows invented connections and `--open <file>` a single database; neither touches the saved list.
@@ -33,7 +37,7 @@ final class AppModel {
     private static let folder = URL.applicationSupportDirectory.appendingPathComponent("DBClient")
     private static var listFile: URL { folder.appendingPathComponent("connections.json") }
 
-    func isOnline(_ connection: ConnectionInfo) -> Bool { drivers[connection.id] != nil }
+    func isOnline(_ connection: ConnectionInfo) -> Bool { online.contains(connection.id) }
 
     func start() async {
         guard connections.isEmpty else { return }
@@ -43,8 +47,12 @@ final class AppModel {
         }
         if arguments.contains("--demo") {
             connections = DemoDriver.connections
-        } else if let path = value(after: "--open") {
-            add(URL(fileURLWithPath: path))
+        } else if let target = value(after: "--open") {
+            if target.hasPrefix("postgres://") {
+                addTemporaryServer(target)
+            } else {
+                add(URL(fileURLWithPath: target))
+            }
         } else if let data = try? Data(contentsOf: Self.listFile) {
             do {
                 connections = try JSONDecoder().decode([ConnectionInfo].self, from: data)
@@ -56,6 +64,7 @@ final class AppModel {
         }
 
         // Flags used for screenshots.
+        if arguments.contains("--new-server") { draft = ServerDraft() }
         if let name = value(after: "--connection"), let match = connections.first(where: { $0.name == name }) {
             open(match)
         }
@@ -65,6 +74,21 @@ final class AppModel {
             if target == .table { table = tables.first { $0.name == "orders" } ?? tables.first }
             screen = target
         }
+    }
+
+    /// `--open postgres://user@host:port/database`, password from `PGPASSWORD`. Nothing is stored.
+    private func addTemporaryServer(_ address: String) {
+        guard let url = URLComponents(string: address), let host = url.host, let user = url.user else { return }
+        let server = ServerSettings(host: host, port: url.port ?? 5432, database: String(url.path.dropFirst()),
+                                    user: user, tls: .off)
+        let info = ConnectionInfo(name: server.database, engine: .postgres,
+                                  location: "\(host):\(server.port)/\(server.database)", server: server)
+        let driver = PostgresDriver(settings: server,
+                                    password: ProcessInfo.processInfo.environment["PGPASSWORD"] ?? "")
+        drivers[info.id] = Task { driver }
+        online.insert(info.id)
+        connections.append(info)
+        open(info)
     }
 
     func chooseDatabase() {
@@ -95,7 +119,9 @@ final class AppModel {
                                  location: url.path)
         // A file that is not a database is reported and not remembered.
         do {
-            drivers[new.id] = try SQLiteDriver(path: url.path)
+            let driver = try SQLiteDriver(path: url.path)
+            drivers[new.id] = Task { driver }
+            online.insert(new.id)
         } catch {
             failure = "\(url.lastPathComponent): \(error.localizedDescription)"
             return
@@ -108,7 +134,8 @@ final class AppModel {
     /// Forgets the connection. The database file stays where it is.
     func remove(_ target: ConnectionInfo) {
         connections.removeAll { $0.id == target.id }
-        drivers[target.id] = nil
+        drop(target.id)
+        Keychain.delete(for: target.id)
         drafts[target.id] = nil
         writable.remove(target.id)
         if connection?.id == target.id {
@@ -131,23 +158,75 @@ final class AppModel {
         }
     }
 
-    func driver(for target: ConnectionInfo) throws -> any DatabaseDriver {
-        if let driver = drivers[target.id] { return driver }
-        let driver: any DatabaseDriver
-        if arguments.contains("--demo") {
-            driver = DemoDriver(engine: target.engine)
-        } else if target.engine == .sqlite {
-            driver = try SQLiteDriver(path: target.location, writable: writable.contains(target.id))
+    /// Connects before saving, so that a wrong address or password never reaches the list.
+    func save(_ form: ServerDraft) async throws {
+        var server = form.server
+        server.host = server.host.trimmingCharacters(in: .whitespaces)
+        server.user = server.user.trimmingCharacters(in: .whitespaces)
+        server.sshHost = server.sshHost.trimmingCharacters(in: .whitespaces)
+        if server.database.isEmpty { server.database = server.user }
+        let id = form.existing?.id ?? UUID()
+        let info = ConnectionInfo(id: id, name: form.name.isEmpty ? server.database : form.name, engine: .postgres,
+                                  location: "\(server.host):\(server.port)/\(server.database)",
+                                  isProduction: form.isProduction, server: server)
+        let driver = PostgresDriver(settings: server, password: form.password)
+        try await driver.connect()
+        try Task.checkCancellation()
+        try Keychain.save(form.password, for: id)
+        drop(id)
+        writable.remove(id)
+        drivers[id] = Task { driver }
+        online.insert(id)
+        if let index = connections.firstIndex(where: { $0.id == id }) {
+            connections[index] = info
         } else {
+            connections.append(info)
+        }
+        save()
+        if connection?.id == id { connection = nil }
+        open(info)
+    }
+
+    func edit(_ target: ConnectionInfo) {
+        guard let server = target.server else { return }
+        draft = ServerDraft(existing: target, name: target.name, server: server,
+                            password: Keychain.password(for: target.id), isProduction: target.isProduction)
+    }
+
+    private func drop(_ id: UUID) {
+        drivers[id] = nil
+        online.remove(id)
+    }
+
+    func driver(for target: ConnectionInfo) async throws -> any DatabaseDriver {
+        if let attempt = drivers[target.id] { return try await attempt.value }
+        let isDemo = arguments.contains("--demo")
+        let allowWrites = writable.contains(target.id)
+        let attempt = Task { () throws -> any DatabaseDriver in
+            if isDemo { return DemoDriver(engine: target.engine) }
+            if target.engine == .sqlite { return try SQLiteDriver(path: target.location, writable: allowWrites) }
+            if target.engine == .postgres, let server = target.server {
+                let driver = PostgresDriver(settings: server, password: Keychain.password(for: target.id),
+                                            writable: allowWrites)
+                try await driver.connect()
+                return driver
+            }
             throw DatabaseError(message: "\(target.engine.rawValue) is not supported yet.")
         }
-        drivers[target.id] = driver
-        return driver
+        drivers[target.id] = attempt
+        do {
+            let driver = try await attempt.value
+            if drivers[target.id] == attempt { online.insert(target.id) }
+            return driver
+        } catch {
+            if drivers[target.id] == attempt { drop(target.id) }
+            throw error
+        }
     }
 
     func setWritable(_ allow: Bool, for target: ConnectionInfo) {
         if allow { writable.insert(target.id) } else { writable.remove(target.id) }
-        drivers[target.id] = nil
+        drop(target.id)
     }
 
     func open(_ target: ConnectionInfo) {
@@ -181,7 +260,7 @@ final class AppModel {
                 guard !Task.isCancelled else { return }
                 tables = []
                 table = nil
-                drivers[target.id] = nil
+                drop(target.id)
                 failure = "\(target.name): \(error.localizedDescription)"
             }
             isLoading = false

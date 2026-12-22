@@ -7,6 +7,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate()
     }
 
+    func applicationWillTerminate(_ notification: Notification) { SSHTunnel.closeAll() }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
 
@@ -28,6 +30,8 @@ struct DBClientApp: App {
             CommandGroup(replacing: .newItem) {
                 Button("Open Database…") { model.chooseDatabase() }
                     .keyboardShortcut("o")
+                Button("New Server Connection…") { model.draft = ServerDraft() }
+                    .keyboardShortcut("n")
                 Button("Refresh") { model.reload() }
                     .keyboardShortcut("r")
             }
@@ -84,6 +88,7 @@ struct RootView: View {
         } message: {
             Text(model.failure ?? "")
         }
+        .sheet(item: $model.draft) { ServerForm(draft: $0) }
         .task { await model.start() }
     }
 }

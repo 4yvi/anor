@@ -59,7 +59,7 @@ struct Sidebar: View {
                 Spacer()
                 StatusDot(isOnline: model.isOnline(connection), isProduction: connection.isProduction)
             }
-            .contextMenu { Button("Remove from list") { model.remove(connection) } }
+            .contextMenu { ConnectionMenu(connection: connection) }
         }
     }
 
@@ -72,7 +72,7 @@ struct Sidebar: View {
                 Image(systemName: "tablecells").foregroundStyle(.secondary).frame(width: 26)
                 Text(table.name).lineLimit(1)
                 Spacer()
-                Text(table.rowCount?.formatted() ?? "?")
+                Text(countText(table))
                     .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
             }
         }
@@ -93,6 +93,16 @@ struct Sidebar: View {
             Text(title)
             Spacer()
         }
+    }
+}
+
+struct ConnectionMenu: View {
+    @Environment(AppModel.self) private var model
+    let connection: ConnectionInfo
+
+    var body: some View {
+        if connection.server != nil { Button("Edit…") { model.edit(connection) } }
+        Button("Remove from list") { model.remove(connection) }
     }
 }
 

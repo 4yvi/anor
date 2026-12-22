@@ -5,6 +5,30 @@ public enum Engine: String, CaseIterable, Sendable, Codable {
     case clickhouse = "ClickHouse", mongodb = "MongoDB", redis = "Redis"
 }
 
+public enum TLSMode: String, CaseIterable, Sendable, Codable {
+    case off = "Off", required = "Encrypt, do not verify", verified = "Encrypt and verify"
+}
+
+public struct ServerSettings: Hashable, Sendable, Codable {
+    public var host: String
+    public var port: Int
+    public var database: String
+    public var user: String
+    public var tls: TLSMode
+    /// Empty for a direct connection, otherwise `user@host` or an alias from `~/.ssh/config`.
+    public var sshHost: String
+
+    public init(host: String = "localhost", port: Int = 5432, database: String = "", user: String = "",
+                tls: TLSMode = .verified, sshHost: String = "") {
+        self.host = host
+        self.port = port
+        self.database = database
+        self.user = user
+        self.tls = tls
+        self.sshHost = sshHost
+    }
+}
+
 /// A saved connection. Never holds a password: those belong in the Keychain.
 public struct ConnectionInfo: Identifiable, Hashable, Sendable, Codable {
     public let id: UUID
@@ -12,9 +36,13 @@ public struct ConnectionInfo: Identifiable, Hashable, Sendable, Codable {
     public var engine: Engine
     public var location: String
     public var isProduction: Bool
+    /// `nil` for file databases.
+    public var server: ServerSettings?
 
-    public init(name: String, engine: Engine, location: String, isProduction: Bool = false) {
-        self.id = UUID()
+    public init(id: UUID = UUID(), name: String, engine: Engine, location: String, isProduction: Bool = false,
+                server: ServerSettings? = nil) {
+        self.id = id
+        self.server = server
         self.name = name
         self.engine = engine
         self.location = location
@@ -72,8 +100,15 @@ public struct TableInfo: Identifiable, Hashable, Sendable {
     public var byteSize: Int?
     public var columns: [Column]
     public var foreignKeys: [ForeignKey]
+    /// The row count comes from planner statistics, not from counting.
+    public var isEstimate: Bool
+    /// Quoted, schema-qualified name for SQL when `name` alone is not enough.
+    public var sqlName: String?
 
-    public init(name: String, rowCount: Int?, byteSize: Int?, columns: [Column], foreignKeys: [ForeignKey] = []) {
+    public init(name: String, rowCount: Int?, byteSize: Int?, columns: [Column], foreignKeys: [ForeignKey] = [],
+                isEstimate: Bool = false, sqlName: String? = nil) {
+        self.isEstimate = isEstimate
+        self.sqlName = sqlName
         self.name = name
         self.rowCount = rowCount
         self.byteSize = byteSize

@@ -8,15 +8,17 @@ struct ConnectionsScreen: View {
         VStack(spacing: 14) {
             ScreenHeader(title: "Connections", subtitle: "\(model.connections.count) saved") {
                 Button("Sample database", systemImage: "books.vertical") { Task { await model.openSample() } }
-                Button("Open database…", systemImage: "plus") { model.chooseDatabase() }
+                Button("Open file…", systemImage: "doc") { model.chooseDatabase() }
+                Button("New server…", systemImage: "plus") { model.draft = ServerDraft() }
             }
             if model.connections.isEmpty {
                 ContentUnavailableView {
                     Label("No databases yet", systemImage: "cylinder")
                 } description: {
-                    Text("Open a SQLite file, or try the sample bookshop.")
+                    Text("Open a SQLite file, connect to PostgreSQL, or try the sample bookshop.")
                 } actions: {
                     Button("Open database…") { model.chooseDatabase() }
+                    Button("Connect to PostgreSQL…") { model.draft = ServerDraft() }
                     Button("Create sample database") { Task { await model.openSample() } }
                 }
                 .frame(maxHeight: .infinity)
@@ -36,7 +38,7 @@ struct ConnectionsScreen: View {
                         card(connection)
                     }
                     .buttonStyle(.plain)
-                    .contextMenu { Button("Remove from list") { model.remove(connection) } }
+                    .contextMenu { ConnectionMenu(connection: connection) }
                 }
             }
         }
@@ -84,7 +86,8 @@ struct DatabaseScreen: View {
             HStack(spacing: 14) {
                 StatCard(title: engine.objectsTitle, value: tables.count.formatted(), symbol: "tablecells")
                 StatCard(title: engine.rowsTitle,
-                         value: tables.compactMap(\.rowCount).reduce(0, +).formatted(), symbol: "number")
+                         value: (tables.contains(where: \.isEstimate) ? "~" : "")
+                             + tables.compactMap(\.rowCount).reduce(0, +).formatted(), symbol: "number")
                 StatCard(title: "Size", value: sizes.isEmpty ? "—" : byteText(sizes.reduce(0, +)),
                          symbol: "internaldrive")
             }
@@ -156,7 +159,7 @@ struct DatabaseScreen: View {
                     .frame(width: max(4, 160 * Double(table.rowCount ?? 0) / Double(largest)), height: 6)
                     .frame(width: 160, alignment: .trailing)
                     .accessibilityHidden(true)
-                Text(table.rowCount?.formatted() ?? "?").frame(width: 110, alignment: .trailing)
+                Text(countText(table)).frame(width: 110, alignment: .trailing)
                 Text(table.columns.count.formatted()).foregroundStyle(.secondary).frame(width: 90, alignment: .trailing)
                 Text(table.byteSize.map(byteText) ?? "—").foregroundStyle(.secondary).frame(width: 100, alignment: .trailing)
             }
@@ -195,7 +198,7 @@ struct TableScreen: View {
             HStack(spacing: 14) {
                 VStack(spacing: 14) {
                     HStack(spacing: 14) {
-                        StatCard(title: connection.engine.rowsTitle, value: table.rowCount?.formatted() ?? "?",
+                        StatCard(title: connection.engine.rowsTitle, value: countText(table),
                                  symbol: "number")
                         StatCard(title: "Size", value: table.byteSize.map(byteText) ?? "—", symbol: "internaldrive")
                         StatCard(title: "Load time", value: duration.map(timeText) ?? "—", symbol: "clock")
@@ -244,7 +247,7 @@ struct TableScreen: View {
         failure = nil
         duration = nil
         do {
-            let driver = try model.driver(for: connection)
+            let driver = try await model.driver(for: connection)
             let start = ContinuousClock.now
             let data = try await driver.rows(of: table, limit: AppModel.rowLimit)
             guard !Task.isCancelled else { return }
@@ -288,8 +291,10 @@ struct EditorScreen: View {
         guard let name = model.tables.first(where: { $0.name == "orders" })?.name ?? model.tables.first?.name else {
             return "sqlite_schema"
         }
-        let plain = name.allSatisfy { $0.isLetter || $0.isNumber || $0 == "_" }
-        return ConsoleLanguage(engine) == .sql && !plain ? SQLiteDriver.quote(name) : name
+        // PostgreSQL folds unquoted names to lower case.
+        let plain = name.allSatisfy { ($0.isLetter && (engine != .postgres || $0.isLowercase)) || $0.isNumber || $0 == "_" }
+        if ConsoleLanguage(engine) != .sql || plain { return name }
+        return model.tables.first { $0.name == name }?.sqlName ?? SQLiteDriver.quote(name)
     }
 
     private func content(_ connection: ConnectionInfo) -> some View {
@@ -424,6 +429,11 @@ struct ExportMenu: View {
             model.failure = error.localizedDescription
         }
     }
+}
+
+func countText(_ table: TableInfo) -> String {
+    guard let count = table.rowCount else { return "?" }
+    return (table.isEstimate ? "~" : "") + count.formatted()
 }
 
 private func byteText(_ bytes: Int) -> String {
