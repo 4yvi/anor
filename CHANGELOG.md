@@ -17,4 +17,4 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - Tables already read are cached: switching between databases is instant, Refresh reads them again.
 - Skeleton placeholders instead of spinners while loading.
 - Table search on the database screen, shared with the sidebar.
-- App icon, drawn by `scripts/make-icon.swift`.
+- Glassmorphism app icon, drawn by `scripts/make-icon.swift`.
