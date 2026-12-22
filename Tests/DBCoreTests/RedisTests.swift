@@ -21,6 +21,11 @@ import Testing
         #expect(RedisCommands.obstacle(to: ["subscribe", "x"], writable: true) != nil)
     }
 
+    @Test func refusesAnImpossibleLength() {
+        var buffer = ByteBuffer(string: "$9223372036854775807\r\n")
+        #expect(throws: DatabaseError.self) { _ = try RedisReply.read(&buffer) }
+    }
+
     @Test func readsRepliesThatArriveInPieces() throws {
         let whole = "*3\r\n$3\r\nfoo\r\n:7\r\n*2\r\n$-1\r\n+OK\r\n"
         var buffer = ByteBuffer()

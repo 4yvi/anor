@@ -24,7 +24,9 @@ A free native database client for macOS, written in SwiftUI with Liquid Glass. E
 - Console with syntax highlighting and a short cheat sheet.
 - Cell editing with the SQL shown before it runs, in one transaction.
 - Export to CSV and JSON.
-- Connections are read-only until you turn writes on; production connections are labelled PROD.
+- Connections are read-only until you turn writes on; production connections are labelled PROD. This protects against accidents, not against intent: in PostgreSQL, MySQL and ClickHouse a statement in the console can switch it off. Where that matters, use an account that may only read.
+- “Encrypt, do not verify” does not check who answers, so someone on the network path can pose as the server and obtain the password. Prefer “Encrypt and verify” or an SSH tunnel.
+- An SSH tunnel protects the way to the SSH server. If the database is on another machine behind it, turn TLS on as well.
 - Table view: tabs, pages, sorting, search in data with filtering, adding and deleting rows with a review of the SQL, DDL, export to CSV, JSON and SQL `INSERT`.
 - Autocomplete in the SQL console: keywords, tables, columns and aliases. Esc asks for suggestions, ↑↓ choose, ⇥ or ↩ insert.
 - Passwords are kept in the Keychain. No accounts, no analytics.

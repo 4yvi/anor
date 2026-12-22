@@ -19,11 +19,11 @@ struct Scram {
         firstBare = "n=\(user),r=\(value)"
     }
 
-    mutating func clientFinal(serverFirst: String) throws -> String {
+    mutating func clientFinal(serverFirst: String, minimumRounds: Int = 1) throws -> String {
         let fields = Self.fields(serverFirst)
         guard let full = fields["r"], full.hasPrefix(nonce), full.count > nonce.count,
               let salt = fields["s"].flatMap({ Data(base64Encoded: $0) }),
-              let rounds = fields["i"].flatMap(Int.init), rounds > 0, rounds <= 10_000_000
+              let rounds = fields["i"].flatMap(Int.init), rounds >= minimumRounds, rounds <= 10_000_000
         else { throw DatabaseError(message: "The server sent an invalid SCRAM challenge.") }
 
         let salted = try Self.pbkdf2(password, salt: salt, rounds: rounds)

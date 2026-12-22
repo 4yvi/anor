@@ -94,7 +94,7 @@ public actor MongoDriver: KeyValueDriver {
         let conversation = first["conversationId"] ?? .int32(1)
         let (second, proof) = try await send([
             ("saslContinue", .int32(1)), ("conversationId", conversation),
-            ("payload", payload(try scram.clientFinal(serverFirst: challenge)))
+            ("payload", payload(try scram.clientFinal(serverFirst: challenge, minimumRounds: 4096)))
         ])
         try scram.verify(serverFinal: proof)
         if second["done"] != .bool(true) {

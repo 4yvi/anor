@@ -37,6 +37,8 @@ public struct SSHLogin: Sendable {
         if !options.keyFile.isEmpty {
             arguments += ["-i", (options.keyFile as NSString).expandingTildeInPath]
             settings.append("IdentitiesOnly=yes")
+            // The secret is this key's passphrase: a server that rejects the key must not get it as a password.
+            if !secret.isEmpty { settings.append("PreferredAuthentications=publickey") }
         }
         return arguments + settings.flatMap { ["-o", $0] }
     }

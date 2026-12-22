@@ -262,6 +262,8 @@ final class MySQLSession: ChannelInboundHandler, @unchecked Sendable {
             try respond(sequence: sequence &+ 1, offered: offered)
             return
         }
+        // Bytes after the greeting would be unencrypted data injected before the handshake.
+        guard buffer.readableBytes == 0 else { throw DatabaseError(message: "Unexpected data before encryption.") }
         guard offered & Capability.ssl != 0, let context else {
             throw DatabaseError(message: "The server does not offer encryption. Choose TLS “Off” to connect anyway.")
         }

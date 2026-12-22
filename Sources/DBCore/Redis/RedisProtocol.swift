@@ -27,7 +27,8 @@ enum RedisReply: Sendable, Equatable {
             guard let value = Int(line) else { throw malformed }
             return .integer(value)
         case UInt8(ascii: "$"):
-            guard let length = Int(line), length >= -1 else { throw malformed }
+            // The server itself allows no value over 512 MB.
+            guard let length = Int(line), length >= -1, length <= 512 << 20 else { throw malformed }
             if length < 0 { return .bytes(nil) }
             guard buffer.readableBytes >= length + 2 else { return wait() }
             let value = buffer.readBytes(length: length) ?? []

@@ -37,6 +37,7 @@ final class PostgresSession: ChannelInboundHandler, @unchecked Sendable {
     private var isReady = false
     private var scram: Scram?
     private var scramVerified = false
+    private var isAuthenticated = false
     private var encrypted = false
     private var backendKey: (Int32, Int32)?
 
@@ -230,6 +231,7 @@ final class PostgresSession: ChannelInboundHandler, @unchecked Sendable {
             guard scram == nil || scramVerified else {
                 throw DatabaseError(message: "The server could not prove its identity.")
             }
+            isAuthenticated = true
         case 3:
             let isLocal = ["localhost", "127.0.0.1", "::1"].contains(login.host)
             guard encrypted || isLocal else {
@@ -304,6 +306,8 @@ final class PostgresSession: ChannelInboundHandler, @unchecked Sendable {
         case "G":
             send("f") { $0.writeNullTerminatedString("COPY FROM STDIN is not supported") }
         case "Z":
+            // An impostor could also leave out the "ok" and with it the check of its proof.
+            guard isAuthenticated else { throw DatabaseError(message: "The server could not prove its identity.") }
             finish()
         default:
             // Parameter status, notices, notifications and COPY output are not shown.
