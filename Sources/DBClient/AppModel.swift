@@ -33,8 +33,8 @@ final class AppModel {
     }
     var showSidebar = true
     var failure: String?
-    /// Console text per connection, so switching databases does not lose it.
-    var drafts: [UUID: String] = [:]
+    /// Console tabs per connection: texts, results and running queries outlive the screen.
+    var consoles: [UUID: ConsoleTabs] = [:]
 
     /// The add or edit wizard, when open.
     var draft: ConnectionDraft?
@@ -158,7 +158,8 @@ final class AppModel {
         forget(target.id)
         Keychain.delete(for: target.id)
         Keychain.delete(for: target.id, suffix: Keychain.sshSuffix)
-        drafts[target.id] = nil
+        consoles[target.id]?.reset()
+        consoles[target.id] = nil
         writable.remove(target.id)
         if connection?.id == target.id {
             connection = nil
@@ -223,6 +224,7 @@ final class AppModel {
         try Keychain.save(secret, for: id, suffix: Keychain.sshSuffix)
         drop(id)
         forget(id)
+        consoles[id]?.reset()
         writable.remove(id)
         drivers[id] = Task { driver }
         online.insert(id)
@@ -325,6 +327,41 @@ final class AppModel {
     func show(_ target: TableInfo) {
         table = target
         screen = .table
+    }
+
+    func runConsole(_ text: String, tab: Int, on target: ConnectionInfo) {
+        var console = consoles[target.id] ?? ConsoleTabs()
+        console.update(tab) { current in
+            current.running?.cancel()
+            current.result = nil
+            current.failure = nil
+            current.running = Task {
+                do {
+                    let data = try await driver(for: target).query(text, limit: Self.rowLimit)
+                    // A stopped or replaced run must not overwrite what is in the tab.
+                    guard !Task.isCancelled else { return }
+                    finish(tab, on: target) { $0.result = data }
+                    // Anything may have changed, including the structure.
+                    if writable.contains(target.id) && connection?.id == target.id { reload() }
+                } catch {
+                    // Stopped by the Stop button; a replaced run was already overwritten above.
+                    guard !Task.isCancelled else { return }
+                    finish(tab, on: target) { $0.failure = error.localizedDescription }
+                }
+            }
+        }
+        consoles[target.id] = console
+    }
+
+    func stopConsole(tab: Int, on target: ConnectionInfo) {
+        finish(tab, on: target) { $0.running?.cancel() }
+    }
+
+    private func finish(_ tab: Int, on target: ConnectionInfo, _ change: (inout ConsoleTab) -> Void) {
+        consoles[target.id]?.update(tab) {
+            change(&$0)
+            $0.running = nil
+        }
     }
 
     /// Reads the database again, forgetting what was cached.

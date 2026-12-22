@@ -388,29 +388,37 @@ struct TableScreen: View {
 
 struct EditorScreen: View {
     @Environment(AppModel.self) private var model
-    @State private var result: ResultSet?
-    @State private var failure: String?
-    @State private var running: Task<Void, Never>?
     @State private var showHelp = false
 
     var body: some View {
         if let connection = model.connection {
             content(connection)
-                .onChange(of: connection.id) { reset() }
-                .onDisappear { running?.cancel() }
                 .task {
-                    if CommandLine.arguments.contains("--run") { run(connection) }
+                    if CommandLine.arguments.contains("--run") && console(connection).selected.result == nil {
+                        run(connection)
+                    }
                     showHelp = CommandLine.arguments.contains("--cheatsheet")
                 }
         }
     }
 
-    private func draft(_ connection: ConnectionInfo) -> Binding<String> {
+    private func console(_ connection: ConnectionInfo) -> ConsoleTabs {
+        model.consoles[connection.id] ?? ConsoleTabs()
+    }
+
+    private func change(_ connection: ConnectionInfo, _ edit: (inout ConsoleTabs) -> Void) {
+        var console = console(connection)
+        edit(&console)
+        model.consoles[connection.id] = console
+    }
+
+    /// The text of one tab; the first one starts with a sample query.
+    private func text(_ tab: ConsoleTab, _ connection: ConnectionInfo) -> Binding<String> {
         Binding {
-            model.drafts[connection.id]
+            console(connection).tabs.first { $0.id == tab.id }?.text
                 ?? ConsoleLanguage(connection.engine).sample(object: sampleObject(connection.engine))
-        } set: {
-            model.drafts[connection.id] = $0
+        } set: { value in
+            change(connection) { $0.update(tab.id) { $0.text = value } }
         }
     }
 
@@ -426,32 +434,43 @@ struct EditorScreen: View {
 
     private func content(_ connection: ConnectionInfo) -> some View {
         let language = ConsoleLanguage(connection.engine)
+        let console = console(connection)
+        let tab = console.selected
         return VStack(spacing: 14) {
             ScreenHeader(title: "Console", subtitle: "\(connection.name) · \(language.rawValue)",
                          engine: connection.engine) {
                 WritesButton(connection: connection)
-                    .disabled(running != nil)
+                    .disabled(console.isRunning)
                 Button("Help", systemImage: "questionmark.circle") { showHelp.toggle() }
                     .keyboardShortcut("/")
                     .popover(isPresented: $showHelp, arrowEdge: .bottom) {
                         CheatSheet(language: language) { example in
-                            draft(connection).wrappedValue += "\n" + example
+                            text(tab, connection).wrappedValue += "\n" + example
                             showHelp = false
                         }
                     }
-                if let result { ExportMenu(result: result, name: "query") }
+                if let result = tab.result { ExportMenu(result: result, name: "query") }
+            }
+            ConsoleTabBar(console: console) { edit in change(connection, edit) }
+            Card(title: "Result", detail: tab.result.map(rowsText)) {
+                // The card aligns leading; placeholders must fill it to sit in the middle.
+                output(tab).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .id(tab.id)
             }
             Card {
-                CodeEditor(text: draft(connection), language: language)
+                CodeEditor(text: text(tab, connection), language: language)
+                    .id(tab.id)
                     .padding(8)
                     .background(Theme.wellFill, in: .rect(cornerRadius: 12))
                     .frame(height: 190)
                     .overlay(alignment: .bottomTrailing) {
                         GlassEffectContainer {
-                            if let running {
-                                Button("Stop", systemImage: "stop.fill") { running.cancel() }
-                                    .buttonStyle(.glass)
-                                    .keyboardShortcut(".")
+                            if tab.running != nil {
+                                Button("Stop", systemImage: "stop.fill") {
+                                    model.stopConsole(tab: tab.id, on: connection)
+                                }
+                                .buttonStyle(.glass)
+                                .keyboardShortcut(".")
                             } else {
                                 Button("Run", systemImage: "play.fill") { run(connection) }
                                     .buttonStyle(.glassProminent)
@@ -461,23 +480,19 @@ struct EditorScreen: View {
                         .padding(10)
                     }
             }
-            Card(title: "Result", detail: result.map(rowsText)) {
-                // The card aligns leading; placeholders must fill it to sit in the middle.
-                output.frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
         }
     }
 
-    @ViewBuilder private var output: some View {
-        if running != nil {
+    @ViewBuilder private func output(_ tab: ConsoleTab) -> some View {
+        if tab.running != nil {
             Skeleton(shape: .grid).frame(maxHeight: .infinity, alignment: .top).clipped()
-        } else if let failure {
+        } else if let failure = tab.failure {
             ContentUnavailableView("Query failed", systemImage: "exclamationmark.triangle",
                                    description: Text(failure))
                 .textSelection(.enabled)
-        } else if let result, !result.columns.isEmpty {
+        } else if let result = tab.result, !result.columns.isEmpty {
             ResultGrid(result: result)
-        } else if let result {
+        } else if let result = tab.result {
             ContentUnavailableView("Done", systemImage: "checkmark.circle",
                                    description: Text("Rows changed: \(result.changedRows)"))
         } else {
@@ -486,30 +501,66 @@ struct EditorScreen: View {
         }
     }
 
-    private func reset() {
-        running?.cancel()
-        running = nil
-        result = nil
-        failure = nil
+    private func run(_ connection: ConnectionInfo) {
+        let tab = console(connection).selected
+        model.runConsole(text(tab, connection).wrappedValue, tab: tab.id, on: connection)
+    }
+}
+
+/// Tabs above the result: ⌘T opens one, ⌘W closes the current one.
+struct ConsoleTabBar: View {
+    let console: ConsoleTabs
+    let change: ((inout ConsoleTabs) -> Void) -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ScrollView(.horizontal) {
+                HStack(spacing: 6) {
+                    ForEach(console.tabs) { tab in chip(tab) }
+                }
+            }
+            .scrollIndicators(.never)
+            .fixedSize(horizontal: console.tabs.count < 6, vertical: true)
+            Button("New tab", systemImage: "plus") { change { $0.add() } }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.plain)
+                .padding(8)
+                .contentShape(.rect)
+                .keyboardShortcut("t")
+                .help("New tab (⌘T)")
+            Spacer(minLength: 0)
+        }
+        .background {
+            // With a single tab ⌘W keeps closing the window.
+            if console.tabs.count > 1 {
+                Button("Close tab") { change { $0.close(console.selected.id) } }
+                    .keyboardShortcut("w")
+                    .opacity(0)
+                    .accessibilityHidden(true)
+            }
+        }
     }
 
-    private func run(_ connection: ConnectionInfo) {
-        let text = draft(connection).wrappedValue
-        reset()
-        running = Task {
-            do {
-                let data = try await model.driver(for: connection).query(text, limit: AppModel.rowLimit)
-                // A stopped or replaced run must not overwrite what is on screen.
-                guard !Task.isCancelled else { return }
-                result = data
-                // Anything may have changed, including the structure.
-                if model.writable.contains(connection.id) { model.reload() }
-            } catch {
-                guard !Task.isCancelled else { return }
-                failure = error.localizedDescription
+    private func chip(_ tab: ConsoleTab) -> some View {
+        let isSelected = tab.id == console.selected.id
+        return HStack(spacing: 8) {
+            Button(tab.title) { change { $0.select(tab.id) } }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            if tab.running != nil {
+                Circle().fill(Color.accentColor).frame(width: 6, height: 6).accessibilityLabel("Running")
             }
-            running = nil
+            if console.tabs.count > 1 {
+                Button("Close \(tab.title)", systemImage: "xmark") { change { $0.close(tab.id) } }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.plain)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
         }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(Color.white.opacity(isSelected ? 0.12 : 0.04), in: .rect(cornerRadius: 10))
     }
 }
 

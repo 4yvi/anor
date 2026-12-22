@@ -18,3 +18,4 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - Skeleton placeholders instead of spinners while loading.
 - Table search on the database screen, shared with the sidebar.
 - Glassmorphism app icon, drawn by `scripts/make-icon.swift`.
+- Console tabs (⌘T, ⌘W), each with its own text and result. The result is now above the input.

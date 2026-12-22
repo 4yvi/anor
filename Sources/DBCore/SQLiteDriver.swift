@@ -1,4 +1,5 @@
 import Foundation
+import os
 import SQLite3
 
 public struct DatabaseError: LocalizedError, Equatable {
@@ -12,6 +13,8 @@ public struct DatabaseError: LocalizedError, Equatable {
 public actor SQLiteDriver: DatabaseDriver {
     /// Only `sqlite3_interrupt` touches the handle outside the actor, and SQLite allows that from any thread.
     private nonisolated(unsafe) let handle: OpaquePointer
+    /// The query in progress, so that cancelling another one does not interrupt it.
+    private let running = OSAllocatedUnfairLock<UUID?>(initialState: nil)
 
     public init(path: String, writable: Bool = false, create: Bool = false) throws {
         var flags = writable || create ? SQLITE_OPEN_READWRITE : SQLITE_OPEN_READONLY
@@ -114,11 +117,15 @@ public actor SQLiteDriver: DatabaseDriver {
 
     /// Runs every statement and returns the last result that has columns. Cancelling the task interrupts SQLite.
     public func query(_ text: String, limit: Int) async throws -> ResultSet {
-        try await withTaskCancellationHandler {
+        let id = UUID()
+        return try await withTaskCancellationHandler {
             try Task.checkCancellation()
+            running.withLock { $0 = id }
+            defer { running.withLock { $0 = nil } }
             return try run(text, limit: limit)
         } onCancel: {
-            sqlite3_interrupt(handle)
+            // A query still waiting for its turn must not interrupt the one that is running.
+            running.withLock { if $0 == id { sqlite3_interrupt(handle) } }
         }
     }
 
