@@ -51,6 +51,18 @@ public struct ResultSet: Sendable, Equatable {
     }
 }
 
+public struct ForeignKey: Hashable, Sendable {
+    public var column: String
+    public var referencedTable: String
+    public var referencedColumn: String
+
+    public init(column: String, referencedTable: String, referencedColumn: String) {
+        self.column = column
+        self.referencedTable = referencedTable
+        self.referencedColumn = referencedColumn
+    }
+}
+
 public struct TableInfo: Identifiable, Hashable, Sendable {
     public var id: String { name }
     public var name: String
@@ -59,12 +71,14 @@ public struct TableInfo: Identifiable, Hashable, Sendable {
     /// `nil` when the engine does not report sizes.
     public var byteSize: Int?
     public var columns: [Column]
+    public var foreignKeys: [ForeignKey]
 
-    public init(name: String, rowCount: Int?, byteSize: Int?, columns: [Column]) {
+    public init(name: String, rowCount: Int?, byteSize: Int?, columns: [Column], foreignKeys: [ForeignKey] = []) {
         self.name = name
         self.rowCount = rowCount
         self.byteSize = byteSize
         self.columns = columns
+        self.foreignKeys = foreignKeys
     }
 }
 

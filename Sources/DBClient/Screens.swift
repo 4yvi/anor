@@ -7,6 +7,7 @@ struct ConnectionsScreen: View {
     var body: some View {
         VStack(spacing: 14) {
             ScreenHeader(title: "Connections", subtitle: "\(model.connections.count) saved") {
+                Button("Sample database", systemImage: "books.vertical") { Task { await model.openSample() } }
                 Button("Open database…", systemImage: "plus") { model.chooseDatabase() }
             }
             if model.connections.isEmpty {
@@ -61,6 +62,7 @@ struct ConnectionsScreen: View {
 /// Opened when a database is picked: what is inside and how big it is.
 struct DatabaseScreen: View {
     @Environment(AppModel.self) private var model
+    @State private var showDiagram = CommandLine.arguments.contains("--diagram")
 
     var body: some View {
         if let connection = model.connection {
@@ -86,7 +88,33 @@ struct DatabaseScreen: View {
                 StatCard(title: "Size", value: sizes.isEmpty ? "—" : byteText(sizes.reduce(0, +)),
                          symbol: "internaldrive")
             }
-            Card(title: engine.objectsTitle) {
+            // Only engines with foreign keys have something to draw.
+            let hasSchema = engine != .redis && engine != .mongodb && engine != .clickhouse
+            Card {
+                if hasSchema {
+                    Picker("View", selection: $showDiagram) {
+                        Text(engine.objectsTitle).tag(false)
+                        Text("Diagram").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                } else {
+                    Text(engine.objectsTitle).font(.headline)
+                }
+                if hasSchema && showDiagram && !tables.isEmpty {
+                    SchemaDiagram(tables: tables, tint: engine.tint) { model.show($0) }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .id(connection.id)
+                } else {
+                    list(tables, engine: engine)
+                }
+            }
+            .frame(maxHeight: .infinity, alignment: .top)
+        }
+    }
+
+    @ViewBuilder private func list(_ tables: [TableInfo], engine: Engine) -> some View {
                 HStack {
                     Text("Name")
                     Spacer()
@@ -113,9 +141,6 @@ struct DatabaseScreen: View {
                         }
                     }
                 }
-            }
-            .frame(maxHeight: .infinity, alignment: .top)
-        }
     }
 
     private func row(_ table: TableInfo, engine: Engine, largest: Int) -> some View {

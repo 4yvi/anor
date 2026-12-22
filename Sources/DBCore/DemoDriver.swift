@@ -24,27 +24,33 @@ public struct DemoDriver: DatabaseDriver {
     }
 
     public static func tableList(for engine: Engine) -> [TableInfo] {
-        func table(_ name: String, _ rows: Int, _ kilobytes: Int, _ columns: [(String, String)]) -> TableInfo {
+        func table(_ name: String, _ rows: Int, _ kilobytes: Int, _ columns: [(String, String)],
+                   references: [String: String] = [:]) -> TableInfo {
             TableInfo(name: name, rowCount: rows, byteSize: kilobytes * 1000,
-                      columns: columns.enumerated().map { Column($1.0, $1.1, primaryKey: $0 == 0) })
+                      columns: columns.enumerated().map { Column($1.0, $1.1, primaryKey: $0 == 0) },
+                      foreignKeys: references.sorted { $0.key < $1.key }.map {
+                          ForeignKey(column: $0.key, referencedTable: $0.value, referencedColumn: "id")
+                      })
         }
         switch engine {
         case .sqlite, .mysql:
             return [
-                table("orders", 12_480, 3_400, [("id", "integer"), ("customer", "text"), ("status", "text"),
-                                                ("total", "numeric"), ("created_at", "date"), ("note", "text")]),
+                table("orders", 12_480, 3_400, [("id", "integer"), ("customer_id", "integer"), ("status", "text"),
+                                                ("total", "numeric"), ("created_at", "date"), ("note", "text")],
+                      references: ["customer_id": "customers"]),
                 table("customers", 2_316, 610, [("id", "integer"), ("name", "text"), ("email", "text"),
                                                 ("created_at", "date")]),
                 table("books", 845, 240, [("id", "integer"), ("title", "text"), ("author_id", "integer"),
-                                          ("price", "numeric")]),
+                                          ("price", "numeric")], references: ["author_id": "authors"]),
                 table("authors", 312, 48, [("id", "integer"), ("name", "text")]),
                 table("reviews", 5_902, 1_900, [("id", "integer"), ("book_id", "integer"), ("rating", "integer"),
-                                                ("note", "text")])
+                                                ("note", "text")], references: ["book_id": "books"])
             ]
         case .postgres:
             return [
                 table("sessions", 84_210, 22_000, [("id", "integer"), ("user_id", "integer"),
-                                                   ("created_at", "date"), ("status", "text")]),
+                                                   ("created_at", "date"), ("status", "text")],
+                      references: ["user_id": "users"]),
                 table("users", 6_730, 1_800, [("id", "integer"), ("name", "text"), ("email", "text")]),
                 table("reports", 128, 96, [("id", "integer"), ("title", "text"), ("created_at", "date")])
             ]
@@ -79,10 +85,15 @@ public struct DemoDriver: DatabaseDriver {
 
     private static func value(_ column: Column, row: Int, table: String) -> String? {
         let states = ["paid", "shipped", "new", "paid", "refunded"]
+        // References stay inside the referenced table, whose ids start at 1000.
         switch column.name {
+        case "customer_id": return String(1000 + row % 2_316)
+        case "author_id": return String(1000 + row % 312)
+        case "book_id": return String(1000 + row % 845)
+        case "user_id": return String(1000 + row % 6_730)
         case "id", "_id": return String(1000 + row)
         case "key": return table.replacingOccurrences(of: "*", with: String(1000 + row))
-        case "customer", "name": return people[row % people.count]
+        case "name": return people[row % people.count]
         case "title": return titles[row % titles.count]
         case "email": return "user\(1000 + row)@example.com"
         case "status": return states[row % states.count]

@@ -78,7 +78,7 @@ final class AppModel {
 
     func openSample() async {
         do {
-            let url = Self.folder.appendingPathComponent("sample-bookshop.db")
+            let url = Self.folder.appendingPathComponent("bookshop-sample.db")
             try await SampleDatabase.create(at: url)
             add(url)
         } catch {

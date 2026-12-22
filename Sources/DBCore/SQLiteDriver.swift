@@ -56,10 +56,24 @@ public actor SQLiteDriver: DatabaseDriver {
             let quoted = Self.quote(name)
             let info = (try? run("PRAGMA table_info(\(quoted))", limit: .max))?.rows ?? []
             let columns = info.map { Column($0[1] ?? "", ($0[2] ?? "").lowercased(), primaryKey: $0[5] != "0") }
+            // id, seq, table, from, to, ... A missing "to" means the primary key of the referenced table.
+            let references = (try? run("PRAGMA foreign_key_list(\(quoted))", limit: .max))?.rows ?? []
+            let keys = references.compactMap { row -> ForeignKey? in
+                guard let parent = row[2], let column = row[3] else { return nil }
+                guard let target = row[4] ?? primaryKey(of: parent, position: row[1].flatMap(Int.init) ?? 0)
+                else { return nil }
+                return ForeignKey(column: column, referencedTable: parent, referencedColumn: target)
+            }
             let count = (try? run("SELECT count(*) FROM \(quoted)", limit: 1))?.rows.first?.first
             return TableInfo(name: name, rowCount: count.flatMap(\.self).flatMap(Int.init),
-                             byteSize: byName[name], columns: columns)
+                             byteSize: byName[name], columns: columns, foreignKeys: keys)
         }
+    }
+
+    private func primaryKey(of table: String, position: Int) -> String? {
+        let info = (try? run("PRAGMA table_info(\(Self.quote(table)))", limit: .max))?.rows ?? []
+        let keys = info.filter { $0[5] != "0" }.sorted { ($0[5].flatMap(Int.init) ?? 0) < ($1[5].flatMap(Int.init) ?? 0) }
+        return position < keys.count ? keys[position][1] : nil
     }
 
     public func rows(of table: TableInfo, limit: Int) async throws -> ResultSet {
@@ -89,7 +103,11 @@ public actor SQLiteDriver: DatabaseDriver {
                 let columns = table.columns.map {
                     Self.quote($0.name) + " " + $0.type + ($0.isPrimaryKey ? " PRIMARY KEY" : "")
                 }
-                _ = try run("CREATE TABLE \(Self.quote(table.name)) (\(columns.joined(separator: ", ")))", limit: 0)
+                let references = table.foreignKeys.map {
+                    "FOREIGN KEY (\(Self.quote($0.column))) REFERENCES "
+                        + "\(Self.quote($0.referencedTable)) (\(Self.quote($0.referencedColumn)))"
+                }
+                _ = try run("CREATE TABLE \(Self.quote(table.name)) (\((columns + references).joined(separator: ", ")))", limit: 0)
                 let marks = Array(repeating: "?", count: columns.count).joined(separator: ", ")
                 let insert = try prepare("INSERT INTO \(Self.quote(table.name)) VALUES (\(marks))")
                 defer { sqlite3_finalize(insert) }
