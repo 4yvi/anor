@@ -11,3 +11,4 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - Step-by-step "Add database" screen.
 - SQLite on a server, read live over SSH.
 - SSH address, port, user, key file and passphrase or password are set in the app.
+- Sidebar filter by database type.

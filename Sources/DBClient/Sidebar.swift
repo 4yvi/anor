@@ -4,6 +4,15 @@ import SwiftUI
 struct Sidebar: View {
     @Environment(AppModel.self) private var model
     @FocusState private var searchFocused: Bool
+    @State private var filter: Engine?
+
+    /// Engines among the saved connections, in their usual order.
+    private var engines: [Engine] {
+        Engine.allCases.filter { engine in model.connections.contains { $0.engine == engine } }
+    }
+
+    /// A filter for an engine that has no connections left no longer applies.
+    private var activeFilter: Engine? { filter.flatMap { engines.contains($0) && engines.count > 1 ? $0 : nil } }
 
     private var engine: Engine { model.connection?.engine ?? .sqlite }
 
@@ -42,15 +51,19 @@ struct Sidebar: View {
     }
 
     @ViewBuilder private var connectionList: some View {
-        // A single tile would only repeat the row below it.
-        if model.connections.count > 1 {
+        // With one kind of database there is nothing to filter.
+        if engines.count > 1 {
             HStack(spacing: 8) {
-                ForEach(model.connections.prefix(3)) { ConnectionTile(connection: $0) }
+                ForEach(engines, id: \.self) { engine in
+                    EngineFilter(engine: engine, isOn: activeFilter == engine) {
+                        filter = activeFilter == engine ? nil : engine
+                    }
+                }
             }
             .padding(.vertical, 8)
         }
         header("Databases")
-        ForEach(model.connections) { connection in
+        ForEach(model.connections.filter { activeFilter == nil || $0.engine == activeFilter }) { connection in
             SidebarRow(isSelected: connection.id == model.connection?.id) {
                 model.open(connection)
             } label: {
@@ -124,23 +137,23 @@ struct SidebarRow<Label: View>: View {
     }
 }
 
-struct ConnectionTile: View {
-    @Environment(AppModel.self) private var model
-    let connection: ConnectionInfo
+/// Shows only the databases of one kind; a second click shows all again.
+struct EngineFilter: View {
+    let engine: Engine
+    let isOn: Bool
+    let action: () -> Void
 
     var body: some View {
-        Button {
-            model.open(connection)
-        } label: {
-            EngineBadge(engine: connection.engine, size: 30)
-                .frame(maxWidth: .infinity, minHeight: 52)
-                .background(Theme.cardFill, in: .rect(cornerRadius: 14))
-                .overlay(alignment: .topTrailing) {
-                    StatusDot(isOnline: model.isOnline(connection), isProduction: connection.isProduction).padding(7)
-                }
+        Button(action: action) {
+            EngineBadge(engine: engine, size: 26)
+                .frame(maxWidth: .infinity, minHeight: 40)
+                .background(isOn ? Color.white.opacity(0.14) : Theme.cardFill, in: .rect(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(isOn ? Color.accentColor : .clear, lineWidth: 1.5))
+                .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .help(connection.name)
-        .accessibilityLabel(connection.name)
+        .help(isOn ? "Show all databases" : "Show only \(engine.rawValue)")
+        .accessibilityLabel("Show only \(engine.rawValue)")
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
