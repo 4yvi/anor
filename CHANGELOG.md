@@ -24,3 +24,4 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - Table view: pages, sorting by a header click, row numbers, and search in the loaded rows with highlighting and filtering.
 - Add and delete rows, revert them, and apply everything in one transaction. Unsaved changes survive leaving the table.
 - Open tables as tabs, the DDL of a table, and export as SQL `INSERT` statements.
+- Grid lines in both directions; text is centred in its row, so the selection no longer looks shifted.

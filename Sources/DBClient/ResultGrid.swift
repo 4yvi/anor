@@ -34,14 +34,15 @@ struct ResultGrid: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSScrollView {
         let table = NSTableView()
-        table.style = .inset
+        table.style = .plain
         table.backgroundColor = .clear
         table.usesAlternatingRowBackgroundColors = false
         table.allowsMultipleSelection = true
         table.columnAutoresizingStyle = .noColumnAutoresizing
         table.rowHeight = 24
-        table.gridStyleMask = .solidVerticalGridLineMask
-        table.gridColor = .white.withAlphaComponent(0.07)
+        table.gridStyleMask = [.solidVerticalGridLineMask, .solidHorizontalGridLineMask]
+        table.gridColor = .white.withAlphaComponent(0.11)
+        table.intercellSpacing = NSSize(width: 1, height: 1)
         table.allowsColumnReordering = false
         table.dataSource = context.coordinator
         table.delegate = context.coordinator
@@ -250,41 +251,36 @@ struct ResultGrid: NSViewRepresentable {
             } else {
                 nil
             }
-            field.drawsBackground = background != nil
-            field.backgroundColor = background ?? .clear
+            (field.superview as? GridCell)?.fill = background
             field.isEditable = canEdit(cell)
         }
 
         func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
             guard let tableColumn else { return nil }
+            let view = tableView.makeView(withIdentifier: tableColumn.identifier, owner: nil) as? GridCell
+                ?? GridCell(identifier: tableColumn.identifier)
+            guard let field = view.textField else { return nil }
             guard let index = Int(tableColumn.identifier.rawValue) else {
                 let source = resultRow(row)
-                let number = NSTextField(labelWithString: source >= result.rows.count ? "+"
-                    : String(display.offset + source + 1))
-                number.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
-                number.textColor = .tertiaryLabelColor
-                number.alignment = .right
-                return number
+                field.stringValue = source >= result.rows.count ? "+" : String(display.offset + source + 1)
+                field.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+                field.textColor = .tertiaryLabelColor
+                field.alignment = .right
+                return view
             }
             guard resultRow(row) >= 0 else { return nil }
-            let field = tableView.makeView(withIdentifier: tableColumn.identifier, owner: nil) as? NSTextField
-                ?? {
-                    let field = NSTextField(labelWithString: "")
-                    field.identifier = tableColumn.identifier
-                    field.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-                    field.lineBreakMode = .byTruncatingTail
-                    return field
-                }()
             field.delegate = self
             show(CellRef(row: resultRow(row), column: index), in: field)
-            return field
+            return view
         }
 
         // MARK: Editing
 
         @objc func beginEditing(_ sender: NSTableView) {
             guard let cell = cell(row: sender.clickedRow, column: sender.clickedColumn), canEdit(cell) else { return }
-            sender.editColumn(sender.clickedColumn, row: sender.clickedRow, with: nil, select: true)
+            guard let view = sender.view(atColumn: sender.clickedColumn, row: sender.clickedRow,
+                                         makeIfNecessary: false) as? GridCell, let field = view.textField else { return }
+            field.selectText(nil)
         }
 
         func control(_ control: NSControl, textShouldBeginEditing fieldEditor: NSText) -> Bool {
@@ -379,5 +375,35 @@ struct ResultGrid: NSViewRepresentable {
             guard let cell = item.representedObject as? CellRef else { return }
             changes?.wrappedValue.revert([cell.row])
         }
+    }
+}
+
+/// One cell: a single line of text in the middle of the row.
+private final class GridCell: NSTableCellView {
+    var fill: NSColor? { didSet { needsDisplay = true } }
+
+    init(identifier: NSUserInterfaceItemIdentifier) {
+        super.init(frame: .zero)
+        self.identifier = identifier
+        let field = NSTextField(labelWithString: "")
+        field.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        field.lineBreakMode = .byTruncatingTail
+        field.usesSingleLineMode = true
+        field.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(field)
+        textField = field
+        NSLayoutConstraint.activate([
+            field.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
+            field.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
+            field.centerYAnchor.constraint(equalTo: centerYAnchor)
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("Cells are made in code.") }
+
+    override func draw(_ dirtyRect: NSRect) {
+        fill?.setFill()
+        if fill != nil { bounds.fill() }
     }
 }
