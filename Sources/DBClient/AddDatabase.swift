@@ -228,7 +228,7 @@ struct AddDatabaseSheet: View {
             }
             Section {
                 TextField("Name", text: $draft.name, prompt: Text("optional"))
-                Toggle("Production (marked red)", isOn: $draft.isProduction)
+                Toggle("Production (marked PROD)", isOn: $draft.isProduction)
             }
         }
         .formStyle(.grouped)

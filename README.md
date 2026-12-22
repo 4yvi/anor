@@ -17,7 +17,7 @@ A free native database client for macOS, written in SwiftUI with Liquid Glass. E
 - Overview of tables with row counts and sizes, and a diagram of relationships by foreign keys.
 - Console with syntax highlighting and a short cheat sheet.
 - Export to CSV and JSON.
-- Connections are read-only until you turn writes on; production connections are marked red.
+- Connections are read-only until you turn writes on; production connections are labelled PROD.
 - Passwords are kept in the Keychain. No accounts, no analytics.
 
 Planned: cell editing, autocomplete, MySQL/MariaDB, ClickHouse, MongoDB, Redis.

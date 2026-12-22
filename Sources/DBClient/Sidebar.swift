@@ -70,7 +70,8 @@ struct Sidebar: View {
                 EngineBadge(engine: connection.engine)
                 Text(connection.name).lineLimit(1)
                 Spacer()
-                StatusDot(isOnline: model.isOnline(connection), isProduction: connection.isProduction)
+                if connection.isProduction { ProductionBadge() }
+                StatusDot(isOnline: model.isOnline(connection))
             }
             .contextMenu { ConnectionMenu(connection: connection) }
         }

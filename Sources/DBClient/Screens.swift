@@ -47,14 +47,17 @@ struct ConnectionsScreen: View {
             HStack {
                 EngineBadge(engine: connection.engine, size: 40)
                 Spacer()
-                StatusDot(isOnline: model.isOnline(connection), isProduction: connection.isProduction)
+                StatusDot(isOnline: model.isOnline(connection))
             }
             Text(connection.name).font(.title2.weight(.semibold)).lineLimit(1)
             Text((connection.location as NSString).abbreviatingWithTildeInPath)
                 .font(.callout.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-            Text(connection.isProduction ? "\(connection.engine.rawValue) · production" : connection.engine.rawValue)
-                .font(.callout)
-                .foregroundStyle(connection.isProduction ? Color.red : .secondary)
+            HStack(spacing: 8) {
+                Text(connection.engine.rawValue)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                if connection.isProduction { ProductionBadge() }
+            }
         }
     }
 }

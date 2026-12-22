@@ -87,14 +87,28 @@ struct EngineBadge: View {
     }
 }
 
+/// Green once the database has been reached, grey before that.
 struct StatusDot: View {
     let isOnline: Bool
-    var isProduction = false
 
     var body: some View {
         Circle()
-            .fill(isProduction ? Color.red : isOnline ? Theme.online : Color.secondary.opacity(0.4))
+            .fill(isOnline ? Theme.online : Color.secondary.opacity(0.4))
             .frame(width: 8, height: 8)
-            .accessibilityLabel(isProduction ? "Production" : isOnline ? "Connected" : "Disconnected")
+            .help(isOnline ? "Connected" : "Not connected yet")
+            .accessibilityLabel(isOnline ? "Connected" : "Not connected")
+    }
+}
+
+/// Marks a production database, whether or not it is connected.
+struct ProductionBadge: View {
+    var body: some View {
+        Text("PROD")
+            .font(.caption2.weight(.bold))
+            .foregroundStyle(.red)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1)
+            .background(Color.red.opacity(0.16), in: .rect(cornerRadius: 5))
+            .accessibilityLabel("Production")
     }
 }
