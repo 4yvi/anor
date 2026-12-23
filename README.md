@@ -47,11 +47,11 @@ A free native database client for macOS, written in SwiftUI with Liquid Glass. E
 | --- | --- |
 | ![Edit](docs/screenshots/editing.png) | ![Review](docs/screenshots/review.png) |
 
-Screenshots use invented demo data (`--demo`), which also shows engines that are not supported yet.
+Screenshots use invented demo data (`--demo`).
 
 ## Install
 
-Requires macOS 26 or later on Apple silicon. There are no releases yet: build from source (below).
+Requires macOS 26 or later on Apple silicon. Download the `.dmg` from [Releases](https://github.com/4yvi/db-client/releases/latest) and drag the app to Applications, or build from source (below).
 
 The app is ad-hoc signed (no paid Apple Developer ID). If macOS blocks a downloaded build, run:
 

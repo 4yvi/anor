@@ -4,6 +4,8 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-23
+
 ### Added
 - Clear look: the window is smoked Liquid Glass that shows the desktop through; panels, tabs and buttons are black.
 - SQLite files: table overview, data grid, console, CSV and JSON export.
