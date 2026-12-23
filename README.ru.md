@@ -2,7 +2,7 @@
 
 # Anor
 
-[![CI](https://github.com/4yvi/db-client/actions/workflows/ci.yml/badge.svg)](https://github.com/4yvi/db-client/actions/workflows/ci.yml)
+[![CI](https://github.com/4yvi/anor/actions/workflows/ci.yml/badge.svg)](https://github.com/4yvi/anor/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Бесплатный нативный клиент баз данных для macOS на SwiftUI с Liquid Glass. [English](README.md) | Русский
@@ -39,7 +39,7 @@
 
 ## Установка
 
-Нужны macOS 26 или новее и Apple silicon. Скачайте `.dmg` из [релизов](https://github.com/4yvi/db-client/releases/latest) и перетащите приложение в «Программы» или соберите из исходников.
+Нужны macOS 26 или новее и Apple silicon. Скачайте `.dmg` из [релизов](https://github.com/4yvi/anor/releases/latest) и перетащите приложение в «Программы» или соберите из исходников.
 
 Приложение подписано ad-hoc (без платного Apple Developer ID). Если macOS блокирует скачанную сборку:
 
