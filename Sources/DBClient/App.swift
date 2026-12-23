@@ -46,10 +46,12 @@ struct RootView: View {
         @Bindable var model = model
         HStack(spacing: 0) {
             if model.showSidebar {
-                // Floating glass panel below the window buttons. NavigationSplitView draws an edge-to-edge sidebar.
+                // A floating panel below the window buttons. NavigationSplitView draws an edge-to-edge sidebar.
                 Sidebar()
                     .frame(width: 270)
-                    .glassEffect(.regular.tint(.black.opacity(0.45)), in: .rect(cornerRadius: 22))
+                    // A plain fill: tinted system glass changes its colour when the window loses focus.
+                    .background(Theme.sidebarFill, in: .rect(cornerRadius: 22))
+                    .overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(.primary.opacity(0.08)) }
                     .padding(EdgeInsets(top: 52, leading: 10, bottom: 10, trailing: 0))
                     .transition(.move(edge: .leading).combined(with: .opacity))
             }
@@ -80,7 +82,8 @@ struct RootView: View {
             .padding(.leading, 86)
         }
         .ignoresSafeArea(.container, edges: .top)
-        .background(Theme.windowGradient.ignoresSafeArea())
+        // Laid past the edges, so that the window's own rounding cuts the corners.
+        .background(WindowBackdrop().padding(-40).ignoresSafeArea())
         .alert("Something went wrong", isPresented: Binding(get: { model.failure != nil },
                                                             set: { if !$0 { model.failure = nil } })) {
             Button("OK") {}
@@ -108,9 +111,7 @@ struct ScreenHeader<Actions: View>: View {
                 Text(subtitle).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             }
             Spacer()
-            GlassEffectContainer {
-                HStack(spacing: 8) { actions }.buttonStyle(.glass)
-            }
+            HStack(spacing: 8) { actions }.buttonStyle(.panel)
         }
         // Leaves room for the window buttons when the sidebar is hidden.
         .padding(.leading, model.showSidebar ? 4 : 128)

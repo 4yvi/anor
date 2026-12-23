@@ -257,7 +257,7 @@ struct EngineFilter: View {
         Button(action: action) {
             EngineBadge(engine: engine, size: 26)
                 .frame(maxWidth: .infinity, minHeight: 40)
-                .background(isOn ? Color.white.opacity(0.14) : Theme.cardFill, in: .rect(cornerRadius: 12))
+                .background(isOn ? Color.white.opacity(0.14) : Theme.wellFill, in: .rect(cornerRadius: 12))
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(isOn ? Color.accentColor : .clear, lineWidth: 1.5))
                 .contentShape(.rect)
         }

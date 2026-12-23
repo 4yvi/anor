@@ -316,7 +316,7 @@ struct ConsoleView: View {
                             }
                         if let result = tab.result { ExportMenu(result: result, name: "query") }
                     }
-                    .buttonStyle(.glass)
+                    .buttonStyle(.panel)
                 }
             }
             Card(title: "Result", detail: tab.result.map(rowsText)) {
@@ -343,7 +343,7 @@ struct ConsoleView: View {
                                 Button("Stop", systemImage: "stop.fill") {
                                     model.stopConsole(tab: tab.id, on: connection)
                                 }
-                                .buttonStyle(.glass)
+                                .buttonStyle(.panel)
                                 .keyboardShortcut(".")
                             } else {
                                 Button("Run", systemImage: "play.fill") { run(connection) }

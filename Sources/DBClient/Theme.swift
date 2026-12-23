@@ -2,13 +2,17 @@ import DBCore
 import SwiftUI
 
 enum Theme {
-    static let windowGradient = LinearGradient(
-        colors: [Color(red: 0.055, green: 0.055, blue: 0.063), Color(red: 0.027, green: 0.066, blue: 0.078)],
-        startPoint: .top, endPoint: .bottom)
-    static let cardFill = Color.white.opacity(0.04)
-    static let wellFill = Color.black.opacity(0.35)
+    /// Cards, tabs and buttons: solid and almost black, so that the desktop shows only around them.
+    static let panelFill = Color(red: 0.030, green: 0.038, blue: 0.046)
+    static let cardFill = panelFill
+    /// The sidebar lets a little of the glass through.
+    static let sidebarFill = Color(white: 0.02, opacity: 0.82)
+    /// A block inside a card, and a tile that lies on glass or on a sheet.
+    static let wellFill = Color.white.opacity(0.05)
+    /// The edge that marks the selected tab.
+    static let selectedEdge = Color.white.opacity(0.3)
     static let online = Color(red: 0.36, green: 0.80, blue: 0.56)
-    /// The selected tab: the cyan of the window's glow rather than the system blue.
+    /// What is switched on or running: a cyan rather than the system blue.
     static let selection = Color(red: 0.42, green: 0.84, blue: 0.90)
     static let cardRadius: CGFloat = 20
 }
@@ -65,15 +69,13 @@ extension View {
     func tabChip(isSelected: Bool) -> some View {
         padding(.horizontal, 14)
             .padding(.vertical, 7)
-            .foregroundStyle(isSelected ? Theme.selection : Color.secondary)
-            .background(isSelected ? Theme.selection.opacity(0.14) : Color.white.opacity(0.04),
-                        in: .rect(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(Theme.selection.opacity(isSelected ? 0.35 : 0)))
+            .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+            .background(Theme.panelFill, in: .capsule)
+            .overlay { Capsule().strokeBorder(Theme.selectedEdge.opacity(isSelected ? 1 : 0)) }
     }
 }
 
-/// Opaque-enough content card. Glass is reserved for navigation and controls.
+/// A content card. Glass is reserved for the window behind the cards.
 struct Card<Content: View>: View {
     var title: String?
     var detail: String?

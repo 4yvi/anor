@@ -47,7 +47,7 @@ struct SchemaDiagram: View {
                     }
                     .accessibilityLabel("Zoom in")
                 }
-                .buttonStyle(.glass)
+                .buttonStyle(.panel)
                 .monospacedDigit()
             }
             .padding(8)

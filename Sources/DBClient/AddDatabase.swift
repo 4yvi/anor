@@ -261,7 +261,7 @@ struct AddDatabaseSheet: View {
             VStack(spacing: 8) { label() }
                 .frame(maxWidth: .infinity)
                 .padding(16)
-                .background(Theme.cardFill, in: .rect(cornerRadius: 16))
+                .background(Theme.wellFill, in: .rect(cornerRadius: 16))
                 .overlay(RoundedRectangle(cornerRadius: 16).stroke(isSelected ? Color.accentColor : .clear, lineWidth: 2))
                 .contentShape(.rect)
         }
