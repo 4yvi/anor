@@ -1,6 +1,6 @@
 # Architecture
 
-Two targets: `DBCore` (no UI) and `DBClient` (SwiftUI).
+Two targets: `DBCore` (no UI) and `DBClient` (SwiftUI). The app is called Anor; targets, the bundle identifier and the data folder keep the first name.
 
 ## DBCore
 

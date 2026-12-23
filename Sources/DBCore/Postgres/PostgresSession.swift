@@ -207,7 +207,7 @@ final class PostgresSession: ChannelInboundHandler, @unchecked Sendable {
     }
 
     private func sendStartup() {
-        var parameters = ["user": login.user, "application_name": "DBClient", "client_encoding": "UTF8",
+        var parameters = ["user": login.user, "application_name": "Anor", "client_encoding": "UTF8",
                           "DateStyle": "ISO"]
         if !login.database.isEmpty { parameters["database"] = login.database }
         if login.readOnly { parameters["default_transaction_read_only"] = "on" }

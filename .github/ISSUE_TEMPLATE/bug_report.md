@@ -12,7 +12,7 @@ labels: bug
 
 **Environment**
 - macOS version:
-- DB Client version:
+- Anor version:
 - Database and its version, direct or over SSH:
 
 Please do not paste passwords, server addresses or real data.

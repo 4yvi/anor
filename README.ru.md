@@ -1,6 +1,6 @@
 <img src="docs/icon.png" width="128" alt="">
 
-# DB Client
+# Anor
 
 [![CI](https://github.com/4yvi/db-client/actions/workflows/ci.yml/badge.svg)](https://github.com/4yvi/db-client/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -44,7 +44,7 @@
 Приложение подписано ad-hoc (без платного Apple Developer ID). Если macOS блокирует скачанную сборку:
 
 ```sh
-xattr -dr com.apple.quarantine /Applications/DBClient.app
+xattr -dr com.apple.quarantine /Applications/Anor.app
 ```
 
 ## Серверы по SSH
@@ -60,7 +60,7 @@ xattr -dr com.apple.quarantine /Applications/DBClient.app
 ```sh
 swift build
 swift test
-scripts/package.sh      # dist/DBClient.app, .dmg, .zip
+scripts/package.sh      # dist/Anor.app, .dmg, .zip
 ```
 
 ## Лицензия

@@ -4,6 +4,9 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+### Changed
+- The app is now called Anor. Saved connections and passwords are kept.
+
 ## [0.1.0] - 2026-12-23
 
 ### Added

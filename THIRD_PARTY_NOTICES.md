@@ -1,6 +1,6 @@
 # Third-party notices
 
-DB Client is built with the Swift packages below. SwiftNIO SSL includes BoringSSL.
+Anor is built with the Swift packages below. SwiftNIO SSL includes BoringSSL.
 
 - [swift-atomics](https://github.com/apple/swift-atomics) 1.3.1
 - [swift-collections](https://github.com/apple/swift-collections) 1.7.8

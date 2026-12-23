@@ -1,6 +1,6 @@
 <img src="docs/icon.png" width="128" alt="">
 
-# DB Client
+# Anor
 
 [![CI](https://github.com/4yvi/db-client/actions/workflows/ci.yml/badge.svg)](https://github.com/4yvi/db-client/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -56,7 +56,7 @@ Requires macOS 26 or later on Apple silicon. Download the `.dmg` from [Releases]
 The app is ad-hoc signed (no paid Apple Developer ID). If macOS blocks a downloaded build, run:
 
 ```sh
-xattr -dr com.apple.quarantine /Applications/DBClient.app
+xattr -dr com.apple.quarantine /Applications/Anor.app
 ```
 
 ## Servers over SSH
@@ -72,7 +72,7 @@ Requires Xcode 26 or later.
 ```sh
 swift build
 swift test
-scripts/package.sh      # dist/DBClient.app, .dmg, .zip
+scripts/package.sh      # dist/Anor.app, .dmg, .zip
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/architecture.md](docs/architecture.md).
