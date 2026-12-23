@@ -2,7 +2,7 @@
 # Builds an ad-hoc signed Anor.app into ./dist.   Usage: scripts/package.sh [version]
 set -euo pipefail
 
-VERSION="${1:-0.2.0}"
+VERSION="${1:-0.2.1}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP_DIR="$ROOT/dist/Anor.app"
 
