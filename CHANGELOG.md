@@ -4,6 +4,9 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+### Fixed
+- Double-clicking the top edge of the window zooms it, and dragging it moves the window.
+
 ## [0.2.0] - 2026-12-23
 
 ### Changed

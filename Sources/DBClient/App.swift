@@ -82,6 +82,7 @@ struct RootView: View {
             .padding(.leading, 86)
         }
         .ignoresSafeArea(.container, edges: .top)
+        .background(alignment: .top) { TitleBarArea().frame(height: TitleBarArea.height).ignoresSafeArea() }
         // Laid past the edges, so that the window's own rounding cuts the corners.
         .background(WindowBackdrop().padding(-40).ignoresSafeArea())
         .alert("Something went wrong", isPresented: Binding(get: { model.failure != nil },
@@ -105,11 +106,15 @@ struct ScreenHeader<Actions: View>: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            if let engine { EngineBadge(engine: engine, size: 40) }
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.title.weight(.semibold)).lineLimit(1)
-                Text(subtitle).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            // Clicks on the labels go to the `TitleBarArea` below.
+            Group {
+                if let engine { EngineBadge(engine: engine, size: 40) }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(.title.weight(.semibold)).lineLimit(1)
+                    Text(subtitle).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                }
             }
+            .allowsHitTesting(false)
             Spacer()
             HStack(spacing: 8) { actions }.buttonStyle(.panel)
         }
