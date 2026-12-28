@@ -67,6 +67,16 @@ swift test
 scripts/package.sh      # dist/Anor.app, .dmg, .zip
 ```
 
+## Автор
+
+<img src="docs/author.gif" width="96" align="left" alt="">
+
+Anor делает **Alexey Trofimov**.
+
+[4yvi.ru](https://4yvi.ru) · [Другие проекты](https://github.com/4yvi?tab=repositories) · [Сообщить об ошибке](https://github.com/4yvi/anor/issues)
+
+<br clear="left">
+
 ## Лицензия
 
 [MIT](LICENSE). Сторонние компоненты: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
