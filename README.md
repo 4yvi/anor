@@ -1,5 +1,7 @@
 ![Anor: SQLite, PostgreSQL, MySQL, ClickHouse, Redis and MongoDB in one window, with an SSH tunnel, a relationship diagram, search, cell editing with SQL review and a console with autocomplete](docs/screenshots/hero.gif)
 
+<a href="https://4yvi.ru/videos/anor-en.mp4"><img src="docs/watch.svg" width="222" height="76" alt="Watch the video"></a>
+
 <img src="docs/icon.png" width="128" alt="">
 
 # Anor
