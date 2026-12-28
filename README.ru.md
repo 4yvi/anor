@@ -1,3 +1,5 @@
+![Anor: SQLite, PostgreSQL, MySQL, ClickHouse, Redis и MongoDB в одном окне, SSH-туннель, схема связей, поиск, правка ячеек с проверкой SQL и консоль с подсказками](docs/screenshots/hero.ru.gif)
+
 <img src="docs/icon.png" width="128" alt="">
 
 # Anor
