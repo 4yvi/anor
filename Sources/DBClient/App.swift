@@ -27,6 +27,9 @@ struct DBClientApp: App {
         .defaultSize(width: 1240, height: 800)
         .windowStyle(.hiddenTitleBar)
         .commands {
+            CommandGroup(replacing: .appInfo) {
+                Button("About \(AboutInfo().name)") { AboutWindow.show() }
+            }
             CommandGroup(replacing: .newItem) {
                 Button("Open Database…") { model.chooseDatabase() }
                     .keyboardShortcut("o")
