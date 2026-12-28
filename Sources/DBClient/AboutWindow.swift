@@ -31,8 +31,8 @@ enum AboutWindow {
         let content = NSHostingView(rootView: AboutView(info: info))
         // The scene goes under the transparent title bar.
         content.safeAreaRegions = []
-        let panel = NSPanel(contentRect: NSRect(origin: .zero, size: content.fittingSize),
-                            styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: true)
+        let panel = AboutPanel(contentRect: NSRect(origin: .zero, size: content.fittingSize),
+                               styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: true)
         panel.title = "About \(info.name)"
         panel.titleVisibility = .hidden
         panel.titlebarAppearsTransparent = true
@@ -47,6 +47,11 @@ enum AboutWindow {
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         return panel
     }
+}
+
+/// Takes the place of the main window too: Edit > Paste looks for a target there as well, and would find the query editor.
+private final class AboutPanel: NSPanel {
+    override var canBecomeMain: Bool { true }
 }
 
 private struct AboutView: View {

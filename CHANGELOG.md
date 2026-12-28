@@ -7,6 +7,9 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ### Added
 - About window with the version, the author and links to the source code and bug reports.
 
+### Fixed
+- ⌘W in the console closes the selected tab; after opening several tabs it could close another one or do nothing.
+
 ## [0.2.1] - 2026-12-23
 
 ### Fixed

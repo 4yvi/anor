@@ -408,7 +408,8 @@ struct ConsoleTabBar: View {
         .background {
             // With a single tab ⌘W keeps closing the window.
             if console.tabs.count > 1 {
-                Button("Close tab") { change { $0.close(console.selected.id) } }
+                // SwiftUI does not refresh the action of an invisible button, so the tab is looked up on every press.
+                Button("Close tab") { change { $0.close($0.selected.id) } }
                     .keyboardShortcut("w")
                     .opacity(0)
                     .accessibilityHidden(true)
