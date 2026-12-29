@@ -83,7 +83,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/architecture.md](docs/architect
 
 ## Author
 
-<img src="docs/author.gif" width="96" align="left" alt="">
+<img src="docs/author.gif" width="113" align="left" alt="">
 
 Anor is made by **Alexey Trofimov**.
 

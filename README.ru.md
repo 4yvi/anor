@@ -69,7 +69,7 @@ scripts/package.sh      # dist/Anor.app, .dmg, .zip
 
 ## Автор
 
-<img src="docs/author.gif" width="96" align="left" alt="">
+<img src="docs/author.gif" width="113" align="left" alt="">
 
 Anor делает **Alexey Trofimov**.
 
